@@ -51,6 +51,10 @@ export const AUDIT_ACTION_LABELS = {
   schedule_discontinued: 'Schedule Discontinued',
   medicine_completed: 'Medicine Completed',
   medicine_discontinued: 'Medicine Discontinued',
+  medicine_deleted: 'Medicine Deleted',
+  medicine_deletion_requested: 'Deletion Requested (Pending Confirmation)',
+  medicine_deletion_approved: 'Deletion Confirmed by Owner',
+  medicine_deletion_rejected: 'Deletion Declined by Owner',
 };
 
 export const COMMON_TIMEZONES = [

@@ -64,6 +64,25 @@ service cloud.firestore {
         && get(path).data.get('permissions', {}).get(permissionKey, false) == true;
     }
 
+    // Mutual family permission check: once A and B have an active accepted family
+    // connection with a given scope enabled on either direction, both connected
+    // family members can collaborate (e.g., adding medicines for each other).
+    function hasMutualFamilyPermission(otherUid, permissionKey) {
+      let pathToMe = accessPath(otherUid, request.auth.uid);
+      let pathFromMe = accessPath(request.auth.uid, otherUid);
+      return isActiveUser()
+        && otherUid is string
+        && otherUid != request.auth.uid
+        && (
+          (exists(pathToMe)
+            && get(pathToMe).data.get('accessStatus', '') == 'active'
+            && get(pathToMe).data.get('permissions', {}).get(permissionKey, false) == true)
+          || (exists(pathFromMe)
+            && get(pathFromMe).data.get('accessStatus', '') == 'active'
+            && get(pathFromMe).data.get('permissions', {}).get(permissionKey, false) == true)
+        );
+    }
+
     function isValidProfileTag(tag) {
       return tag in ['patient', 'family_member', 'pharmacist'];
     }
@@ -437,6 +456,8 @@ service cloud.firestore {
           || hasPermission(resource.data.patientId, 'viewRefillInfo')
           || hasPermission(resource.data.patientId, 'editMedicines')
           || hasPermission(resource.data.patientId, 'recordReminders')
+          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicines')
         ));
 
       allow list: if isAdmin()
@@ -449,15 +470,19 @@ service cloud.firestore {
         || hasPermission(resource.data.patientId, 'viewPrescriptions')
         || hasPermission(resource.data.patientId, 'viewRefillInfo')
         || hasPermission(resource.data.patientId, 'editMedicines')
-        || hasPermission(resource.data.patientId, 'recordReminders');
+        || hasPermission(resource.data.patientId, 'recordReminders')
+        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
+        || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicines');
 
       allow create: if isValidMedicineDocument(medicineId) && (
         isAdmin()
         || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
-        || (hasPermission(request.resource.data.patientId, 'editMedicines')
+        || ((hasPermission(request.resource.data.patientId, 'editMedicines')
+            || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines'))
           && (
             request.resource.data.get('prescriptionId', '') == ''
             || hasPermission(request.resource.data.patientId, 'managePrescriptions')
+            || hasMutualFamilyPermission(request.resource.data.patientId, 'managePrescriptions')
           ))
       );
 
@@ -467,17 +492,22 @@ service cloud.firestore {
         && (
           isAdmin()
           || (isActiveUser() && resource.data.patientId == request.auth.uid)
-          || (hasPermission(resource.data.patientId, 'editMedicines')
+          || ((hasPermission(resource.data.patientId, 'editMedicines')
+              || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines'))
             && (
               !request.resource.data.diff(resource.data).affectedKeys().hasAny([
                 'prescriptionId',
                 'prescribingInformation'
               ])
               || hasPermission(resource.data.patientId, 'managePrescriptions')
+              || hasMutualFamilyPermission(resource.data.patientId, 'managePrescriptions')
             ))
         );
 
-      allow delete: if isAdmin();
+      // STRICT OWNER-ONLY DELETION: Connected family members can NEVER directly delete
+      // another person's medicine — they must submit a medicineDeletionRequest for owner confirmation.
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid);
     }
 
     // =========================================================================
@@ -493,6 +523,8 @@ service cloud.firestore {
           || hasPermission(resource.data.patientId, 'viewReminderStatuses')
           || hasPermission(resource.data.patientId, 'editMedicines')
           || hasPermission(resource.data.patientId, 'recordReminders')
+          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicineSchedules')
         ));
 
       allow list: if isAdmin()
@@ -501,7 +533,9 @@ service cloud.firestore {
         || hasPermission(resource.data.patientId, 'viewMedicines')
         || hasPermission(resource.data.patientId, 'viewReminderStatuses')
         || hasPermission(resource.data.patientId, 'editMedicines')
-        || hasPermission(resource.data.patientId, 'recordReminders');
+        || hasPermission(resource.data.patientId, 'recordReminders')
+        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
+        || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicineSchedules');
 
       allow create: if isValidScheduleDocument(scheduleId)
         && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
@@ -509,6 +543,7 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
           || hasPermission(request.resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines')
         );
 
       allow update: if isValidScheduleDocument(scheduleId)
@@ -519,9 +554,11 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && resource.data.patientId == request.auth.uid)
           || hasPermission(resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
         );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid);
     }
 
     // =========================================================================
@@ -535,13 +572,15 @@ service cloud.firestore {
           hasPermission(resource.data.patientId, 'viewReminderHistory')
           || hasPermission(resource.data.patientId, 'viewMedicines')
           || hasPermission(resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
         ));
 
       allow list: if isAdmin()
         || (isActiveUser() && resource.data.patientId == request.auth.uid)
         || hasPermission(resource.data.patientId, 'viewReminderHistory')
         || hasPermission(resource.data.patientId, 'viewMedicines')
-        || hasPermission(resource.data.patientId, 'editMedicines');
+        || hasPermission(resource.data.patientId, 'editMedicines')
+        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines');
 
       allow create: if request.resource.data.logId == logId
         && request.resource.data.medicineId is string
@@ -554,12 +593,17 @@ service cloud.firestore {
           'schedule_paused',
           'schedule_discontinued',
           'medicine_completed',
-          'medicine_discontinued'
+          'medicine_discontinued',
+          'medicine_deleted',
+          'medicine_deletion_requested',
+          'medicine_deletion_approved',
+          'medicine_deletion_rejected'
         ]
         && (
           isAdmin()
           || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
           || hasPermission(request.resource.data.patientId, 'editMedicines')
+          || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines')
         );
 
       // Immutable audit trail: cannot be edited or deleted.
@@ -582,6 +626,8 @@ service cloud.firestore {
           || hasPermission(resource.data.userId, 'viewAdherenceStats')
           || hasPermission(resource.data.userId, 'viewMedicines')
           || hasPermission(resource.data.userId, 'recordReminders')
+          || hasMutualFamilyPermission(resource.data.userId, 'editMedicines')
+          || hasMutualFamilyPermission(resource.data.userId, 'viewReminderStatuses')
         ));
 
       allow list: if isAdmin()
@@ -590,7 +636,9 @@ service cloud.firestore {
         || hasPermission(resource.data.userId, 'viewReminderHistory')
         || hasPermission(resource.data.userId, 'viewAdherenceStats')
         || hasPermission(resource.data.userId, 'viewMedicines')
-        || hasPermission(resource.data.userId, 'recordReminders');
+        || hasPermission(resource.data.userId, 'recordReminders')
+        || hasMutualFamilyPermission(resource.data.userId, 'editMedicines')
+        || hasMutualFamilyPermission(resource.data.userId, 'viewReminderStatuses');
 
       // Reminder generation (idempotent from existing schedule/medicine) allowed for
       // owner, connected user with editMedicines (when updating schedules), or admin.
@@ -605,6 +653,7 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && request.resource.data.userId == request.auth.uid)
           || hasPermission(request.resource.data.userId, 'editMedicines')
+          || hasMutualFamilyPermission(request.resource.data.userId, 'editMedicines')
         );
 
       // Status transitions (Taken, Skipped, Snooze, Due, Missed):
@@ -1118,6 +1167,55 @@ service cloud.firestore {
         || hasPermission(resource.data.userId, 'viewAdherenceStats');
 
       allow write: if false;
+    }
+
+    // =========================================================================
+    // 21. medicineDeletionRequests/{requestId}  (Owner Confirmation Workflow)
+    // When a connected family member requests deletion of another user's medicine,
+    // the medicine is NOT deleted immediately — it goes here for the medicine
+    // owner to explicitly Confirm (delete) or Reject (keep).
+    // =========================================================================
+    match /medicineDeletionRequests/{requestId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && (
+          resource.data.ownerId == request.auth.uid
+          || resource.data.requestedBy == request.auth.uid
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && (
+          resource.data.ownerId == request.auth.uid
+          || resource.data.requestedBy == request.auth.uid
+        ));
+
+      allow create: if isActiveUser()
+        && request.resource.data.requestId == requestId
+        && request.resource.data.medicineId is string
+        && request.resource.data.ownerId is string
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.ownerId != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
+        && hasMutualFamilyPermission(request.resource.data.ownerId, 'editMedicines');
+
+      allow update: if isActiveUser()
+        && resource.data.status == 'pending'
+        && request.resource.data.requestId == resource.data.requestId
+        && request.resource.data.medicineId == resource.data.medicineId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.requestedBy == resource.data.requestedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (resource.data.ownerId == request.auth.uid
+            && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.resolvedBy == request.auth.uid)
+          || (resource.data.requestedBy == request.auth.uid
+            && request.resource.data.status == 'cancelled')
+        );
+
+      allow delete: if isAdmin();
     }
 
     // Default deny for everything else

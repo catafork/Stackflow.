@@ -11,11 +11,13 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
+import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
+import { useMedicineDeletionRequests } from '../../hooks/useMedicineDeletionRequests';
 import { useReminders } from '../../hooks/useReminders';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { formatTime12Hour } from '../../utils/medicineValidation';
-import { sanitizePermissions } from '../../utils/validation';
 
 function split12HourTime(hhmm = '08:00') {
   const formatted = formatTime12Hour(hhmm);
@@ -37,42 +39,36 @@ function getInitials(name = 'U') {
 
 export function UnifiedDashboard() {
   const { firebaseUser, userProfile } = useAuth();
-  const { pendingIncoming, activeOutgoing } = useConnections();
+  const { pendingIncoming, activeIncoming, activeOutgoing } = useConnections();
+  const { pendingIncoming: pendingDeleteConfirmations } = useMedicineDeletionRequests();
 
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
 
-  // Connected members whose schedule/reminders this user is authorized to view
-  const viewableConnections = useMemo(
+  // Mutual connected family members whose schedule/reminders can be viewed on Home
+  const viewableFamily = useMemo(
     () =>
-      activeOutgoing.filter((conn) => {
-        const p = sanitizePermissions(conn.permissions);
-        return (
-          p.viewReminderStatuses ||
-          p.viewMedicines ||
-          p.viewMedicineSchedules ||
-          p.viewReminderHistory ||
-          p.recordReminders
-        );
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      }).filter((m) => m.canViewReminders || m.canEditMedicines),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
 
   const isViewingSelf = selectedOwnerId === 'self';
-  const activeConn = useMemo(
+  const activeMember = useMemo(
     () =>
       isViewingSelf
         ? null
-        : viewableConnections.find((c) => (c.ownerId || c.patientId) === selectedOwnerId) || null,
-    [isViewingSelf, viewableConnections, selectedOwnerId]
+        : viewableFamily.find((m) => m.uid === selectedOwnerId) || null,
+    [isViewingSelf, viewableFamily, selectedOwnerId]
   );
 
   const effectiveTargetUid = isViewingSelf
     ? firebaseUser?.uid || null
-    : activeConn
+    : activeMember
       ? selectedOwnerId
       : firebaseUser?.uid || null;
-
-  const activePerms = sanitizePermissions(activeConn?.permissions);
 
   const {
     categorized: todayReminders,
@@ -81,13 +77,13 @@ export function UnifiedDashboard() {
   } = useReminders({
     targetUserId: effectiveTargetUid,
     canView: Boolean(effectiveTargetUid),
-    canSync: isViewingSelf || activePerms.editMedicines,
-    canRecord: isViewingSelf || activePerms.recordReminders,
+    canSync: isViewingSelf || Boolean(activeMember?.canEditMedicines),
+    canRecord: isViewingSelf || Boolean(activeMember?.permissions?.recordReminders),
   });
 
   const displayFullName = isViewingSelf
     ? userProfile?.fullName || firebaseUser?.displayName || 'Account'
-    : activeConn?.ownerName || 'Connected User';
+    : activeMember?.name || 'Family Member';
 
   const firstName = (userProfile?.fullName || firebaseUser?.displayName || 'there')
     .trim()
@@ -191,14 +187,17 @@ export function UnifiedDashboard() {
         </div>
       )}
 
+      {/* Pending Medicine Deletion Confirmations awaiting YOUR approval */}
+      <DeletionRequestsBanner pendingRequests={pendingDeleteConfirmations} />
+
       {/* 1. Schedule Switcher Card (Soft Ice-Blue — Inspired by Sample UI) */}
       <section className="schedule-switcher-card mb-2" aria-label="Schedule switcher">
         <div className="flex-between">
           <div className="flex-row" style={{ gap: '0.85rem' }}>
             <div className="chat-avatar-wrap">
-              {(isViewingSelf ? userProfile?.profileImage : activeConn?.ownerPhoto) ? (
+              {(isViewingSelf ? userProfile?.profileImage : activeMember?.photo) ? (
                 <img
-                  src={isViewingSelf ? userProfile.profileImage : activeConn.ownerPhoto}
+                  src={isViewingSelf ? userProfile.profileImage : activeMember.photo}
                   alt={displayFullName}
                   className="avatar avatar-sm"
                 />
@@ -212,17 +211,23 @@ export function UnifiedDashboard() {
 
             <div>
               <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary)' }}>
-                {isViewingSelf ? 'Viewing My Schedule' : 'Viewing Connected Schedule'}
+                {isViewingSelf ? 'Viewing My Schedule' : 'Viewing Family Schedule'}
               </div>
               <div style={{ fontSize: '1.08rem', fontWeight: 800 }}>{displayFullName}</div>
             </div>
           </div>
 
           <Link
-            to={isViewingSelf ? '/reminders' : `/connected/${selectedOwnerId}`}
+            to={
+              isViewingSelf
+                ? '/reminders'
+                : activeMember?.outgoingConn
+                  ? `/connected/${selectedOwnerId}`
+                  : '/medicines'
+            }
             style={{ fontWeight: 700, fontSize: '0.92rem' }}
           >
-            {isViewingSelf ? 'Reminders' : 'Workspace'}
+            {isViewingSelf ? 'Reminders' : activeMember?.outgoingConn ? 'Workspace' : 'Medicines'}
           </Link>
         </div>
 
@@ -236,16 +241,15 @@ export function UnifiedDashboard() {
             <span>Myself</span>
           </button>
 
-          {viewableConnections.map((conn) => {
-            const ownerId = conn.ownerId || conn.patientId;
-            const active = selectedOwnerId === ownerId;
-            const shortName = (conn.ownerName || 'Member').trim().split(/\s+/)[0];
+          {viewableFamily.map((member) => {
+            const active = selectedOwnerId === member.uid;
+            const shortName = member.name.trim().split(/\s+/)[0];
             return (
               <button
-                key={ownerId}
+                key={member.uid}
                 type="button"
                 className={`switcher-chip ${active ? 'active' : ''}`}
-                onClick={() => setSelectedOwnerId(ownerId)}
+                onClick={() => setSelectedOwnerId(member.uid)}
               >
                 {active && <Check size={14} color="var(--primary)" />}
                 <span>{shortName}</span>

@@ -165,5 +165,7 @@ test('Firestore rules gate medicines, schedules, prescriptions, and audit logs b
   assert.match(firestoreRules, /hasPermission\(resource\.data\.patientId, 'editMedicines'\)/);
   assert.match(firestoreRules, /hasPermission\(resource\.data\.patientId, 'managePrescriptions'\)/);
   assert.match(firestoreRules, /hasPermission\(resource\.data\.patientId, 'viewReminderHistory'\)/);
+  assert.match(firestoreRules, /hasMutualFamilyPermission\(resource\.data\.patientId, 'editMedicines'\)/);
+  assert.match(firestoreRules, /match \/medicineDeletionRequests\/\{requestId\}/);
   assert.match(firestoreRules, /allow update, delete:\s*if false;/);
 });

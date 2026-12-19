@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
+  Clock,
   Lock,
   Pill,
   Plus,
-  RefreshCw,
   Search,
+  Trash2,
   User,
   Users,
   XCircle,
@@ -15,19 +16,26 @@ import { Link } from 'react-router-dom';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
 import { MedicineForm } from '../../components/medicines/MedicineForm';
 import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
+import { useMedicineDeletionRequests } from '../../hooks/useMedicineDeletionRequests';
 import { useMedicines } from '../../hooks/useMedicines';
 import { useMedicineSchedules } from '../../hooks/useMedicineSchedules';
+import {
+  cancelMedicineDeletionRequest,
+  deleteOwnMedicine,
+  requestMedicineDeletion,
+} from '../../services/medicineDeletionService';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import {
   formatFrequencyLabel,
   formatTime12Hour,
   MEDICINE_SORT_OPTIONS,
   MEDICINE_STATUS_FILTERS,
 } from '../../utils/medicineValidation';
-import { sanitizePermissions } from '../../utils/validation';
 
 /**
  * Unified Medicine Management hub available equally to every verified user.
@@ -36,44 +44,45 @@ import { sanitizePermissions } from '../../utils/validation';
  */
 export function MedicinesHubPage() {
   const { firebaseUser, userProfile } = useAuth();
-  const { activeOutgoing } = useConnections();
+  const { activeIncoming, activeOutgoing } = useConnections();
+  const { pendingIncoming: pendingDeleteConfirmations, pendingByMedicineId } =
+    useMedicineDeletionRequests();
 
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
-  const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | 'schedule' | 'status'
+  const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | 'schedule' | 'status' | 'delete'
   const [activeMedicine, setActiveMedicine] = useState(null);
   const [targetStatus, setTargetStatus] = useState('completed');
   const [statusReason, setStatusReason] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
 
-  // Connected users who granted viewMedicines or editMedicines
-  const accessibleConnections = useMemo(
+  // Mutual family members (both incoming & outgoing) with medicine view or edit permissions
+  const accessibleFamily = useMemo(
     () =>
-      activeOutgoing.filter((c) => {
-        const p = sanitizePermissions(c.permissions);
-        return p.viewMedicines || p.editMedicines;
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      }).filter((m) => m.canViewMedicines || m.canEditMedicines),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
 
   const effectiveOwnerId =
     selectedOwnerId === 'self' ? firebaseUser?.uid : selectedOwnerId;
 
-  const currentConnection = useMemo(
+  const currentMember = useMemo(
     () =>
       selectedOwnerId === 'self'
         ? null
-        : accessibleConnections.find(
-            (c) => (c.ownerId || c.patientId) === selectedOwnerId
-          ) || null,
-    [selectedOwnerId, accessibleConnections]
+        : accessibleFamily.find((m) => m.uid === selectedOwnerId) || null,
+    [selectedOwnerId, accessibleFamily]
   );
 
   const isOwnWorkspace = selectedOwnerId === 'self' || effectiveOwnerId === firebaseUser?.uid;
-  const activePerms = sanitizePermissions(currentConnection?.permissions);
-  const canEditCurrent = isOwnWorkspace || activePerms.editMedicines;
-  const canManagePrescriptions = isOwnWorkspace || activePerms.managePrescriptions;
+  const canEditCurrent = isOwnWorkspace || Boolean(currentMember?.canEditMedicines);
+  const canManagePrescriptions = isOwnWorkspace || Boolean(currentMember?.canManagePrescriptions);
 
   const editableOwnerIds = useMemo(
     () => (canEditCurrent && effectiveOwnerId ? [effectiveOwnerId] : []),
@@ -110,7 +119,7 @@ export function MedicinesHubPage() {
 
   const activeOwnerName = isOwnWorkspace
     ? `${userProfile?.fullName || 'My'} Profile`
-    : currentConnection?.ownerName || 'Connected User';
+    : currentMember?.name || 'Family Member';
 
   const handleSaveMedicine = async (values) => {
     setActionError('');
@@ -197,6 +206,55 @@ export function MedicinesHubPage() {
     }
   };
 
+  const handleConfirmDeleteOrRequest = async () => {
+    if (!activeMedicine) return;
+    setActionError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const isMine = activeMedicine.patientId === firebaseUser.uid;
+      if (isMine) {
+        await deleteOwnMedicine({
+          medicine: activeMedicine,
+          ownerUid: firebaseUser.uid,
+        });
+        await refresh();
+        await refreshSchedules();
+        setNotice(`Deleted ${activeMedicine.medicineName}.`);
+      } else {
+        await requestMedicineDeletion({
+          medicine: activeMedicine,
+          requesterUid: firebaseUser.uid,
+          requesterName: userProfile?.fullName || firebaseUser?.displayName || 'A family member',
+          reason: deleteReason,
+        });
+        setNotice(
+          `Deletion request sent to ${activeOwnerName} for confirmation. ${activeMedicine.medicineName} will NOT be deleted until they confirm.`
+        );
+      }
+      setModalMode(null);
+      setActiveMedicine(null);
+      setDeleteReason('');
+    } catch (err) {
+      setActionError(err.message || 'Could not process medicine deletion.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelDeletionReq = async (req) => {
+    setActionError('');
+    try {
+      await cancelMedicineDeletionRequest({
+        requestRecord: req,
+        requesterUid: firebaseUser.uid,
+      });
+      setNotice(`Cancelled deletion request for ${req.medicineName}.`);
+    } catch (err) {
+      setActionError(err.message || 'Could not cancel deletion request.');
+    }
+  };
+
   return (
     <div className="container">
       <div className="page-header">
@@ -231,7 +289,16 @@ export function MedicinesHubPage() {
         </div>
       </div>
 
-      {/* Workspace Switcher */}
+      {/* Pending Deletion Confirmation Requests for YOUR medicines */}
+      <DeletionRequestsBanner
+        pendingRequests={pendingDeleteConfirmations}
+        onResolved={() => {
+          refresh();
+          refreshSchedules();
+        }}
+      />
+
+      {/* Workspace Switcher — Mutual Family Collaboration */}
       <div className="workspace-switcher" role="group" aria-label="Choose care profile">
         <span className="text-sm text-muted" style={{ fontWeight: 600 }}>
           Viewing:
@@ -245,19 +312,17 @@ export function MedicinesHubPage() {
           <span>My Medicines</span>
         </button>
 
-        {accessibleConnections.map((conn) => {
-          const ownerId = conn.ownerId || conn.patientId;
-          const p = sanitizePermissions(conn.permissions);
-          const active = selectedOwnerId === ownerId;
+        {accessibleFamily.map((member) => {
+          const active = selectedOwnerId === member.uid;
           return (
             <button
-              key={ownerId}
+              key={member.uid}
               type="button"
               className={`tag-pill-btn ${active ? 'active' : ''}`}
-              onClick={() => setSelectedOwnerId(ownerId)}
+              onClick={() => setSelectedOwnerId(member.uid)}
             >
               <Users size={15} />
-              <span>{conn.ownerName || 'Connected User'}</span>
+              <span>{member.name}</span>
               <span
                 className="badge badge-neutral"
                 style={{
@@ -267,7 +332,7 @@ export function MedicinesHubPage() {
                   fontSize: '0.7rem',
                 }}
               >
-                {p.editMedicines ? 'Can Edit' : 'View Only'}
+                {member.canEditMedicines ? 'Can Add/Edit' : 'View Only'}
               </span>
             </button>
           );
@@ -412,12 +477,14 @@ export function MedicinesHubPage() {
             {filteredMedicines.map((med) => {
               const medId = med.docId || med.medicineId;
               const medSchedules = schedules.filter((s) => s.medicineId === medId);
+              const pendingDelete = pendingByMedicineId[medId] || null;
+              const isMyMedicine = med.patientId === firebaseUser?.uid;
 
               return (
                 <article key={medId} className="section-subcard form-stack">
                   <div className="flex-between">
                     <div>
-                      <div className="flex-row">
+                      <div className="flex-row" style={{ flexWrap: 'wrap' }}>
                         <Link
                           to={`/medicines/${medId}`}
                           style={{ fontWeight: 700, fontSize: '1.04rem' }}
@@ -425,6 +492,12 @@ export function MedicinesHubPage() {
                           {med.medicineName} ({med.strength})
                         </Link>
                         <StatusBadge status={med.status} />
+                        {pendingDelete && (
+                          <span className="pill-soft-yellow">
+                            <Clock size={12} />
+                            <span>Deletion Pending Confirmation</span>
+                          </span>
+                        )}
                         {med.prescriptionId && (
                           <span className="badge badge-info">Rx: {med.prescriptionId}</span>
                         )}
@@ -438,7 +511,7 @@ export function MedicinesHubPage() {
                       </div>
                     </div>
 
-                    <div className="flex-row">
+                    <div className="flex-row" style={{ flexWrap: 'wrap' }}>
                       <Link to={`/medicines/${medId}`} className="btn btn-secondary btn-sm">
                         View Details
                       </Link>
@@ -483,7 +556,7 @@ export function MedicinesHubPage() {
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-danger-outline btn-sm"
+                                className="btn btn-ghost btn-sm"
                                 onClick={() => {
                                   setActiveMedicine(med);
                                   setTargetStatus('discontinued');
@@ -494,6 +567,31 @@ export function MedicinesHubPage() {
                                 Discontinue
                               </button>
                             </>
+                          )}
+
+                          {pendingDelete && pendingDelete.requestedBy === firebaseUser?.uid ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleCancelDeletionReq(pendingDelete)}
+                            >
+                              Cancel Delete Request
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-danger-outline btn-sm"
+                              disabled={Boolean(pendingDelete && !isMyMedicine)}
+                              onClick={() => {
+                                setActionError('');
+                                setActiveMedicine(med);
+                                setDeleteReason('');
+                                setModalMode('delete');
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              <span>{isMyMedicine ? 'Delete' : 'Request Delete'}</span>
+                            </button>
                           )}
                         </>
                       )}
@@ -602,6 +700,75 @@ export function MedicinesHubPage() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Delete Own Medicine OR Request Confirmation from Owner */}
+      <Modal
+        open={modalMode === 'delete' && Boolean(activeMedicine)}
+        title={
+          activeMedicine?.patientId === firebaseUser?.uid
+            ? `Delete ${activeMedicine?.medicineName}`
+            : `Request Deletion — ${activeMedicine?.medicineName}`
+        }
+        onClose={() => !busy && setModalMode(null)}
+      >
+        {activeMedicine && (
+          <div className="form-stack">
+            {activeMedicine.patientId === firebaseUser?.uid ? (
+              <AlertBanner type="danger">
+                Are you sure you want to permanently delete{' '}
+                <strong>{activeMedicine.medicineName}</strong>? Its active schedules and upcoming
+                unconfirmed reminders will be removed.
+              </AlertBanner>
+            ) : (
+              <>
+                <AlertBanner type="warning">
+                  <strong>Owner Confirmation Required:</strong> Deleting{' '}
+                  <strong>{activeMedicine.medicineName}</strong> will <strong>not</strong> delete it
+                  immediately. A confirmation request will be sent to{' '}
+                  <strong>{activeOwnerName}</strong>, who can confirm deletion or keep the medicine.
+                </AlertBanner>
+                <div className="form-field">
+                  <label htmlFor="hub-delete-reason" className="form-label">
+                    Reason for Deletion (Optional)
+                  </label>
+                  <input
+                    id="hub-delete-reason"
+                    type="text"
+                    className="input"
+                    maxLength={240}
+                    value={deleteReason}
+                    onChange={(e) => setDeleteReason(e.target.value)}
+                    placeholder="e.g., Doctor changed prescription / no longer needed"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => setModalMode(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={handleConfirmDeleteOrRequest}
+              >
+                {busy
+                  ? 'Processing...'
+                  : activeMedicine.patientId === firebaseUser?.uid
+                    ? 'Delete Permanently'
+                    : 'Send Deletion Confirmation'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

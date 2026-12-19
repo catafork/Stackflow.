@@ -261,7 +261,15 @@ export function ConnectionsPage() {
   };
 
   const getDraftForRequest = (accessId) =>
-    draftPermissions[accessId] || { ...DEFAULT_APPROVAL_PERMISSIONS };
+    draftPermissions[accessId] || {
+      ...DEFAULT_APPROVAL_PERMISSIONS,
+      viewMedicines: true,
+      viewMedicineSchedules: true,
+      viewReminderStatuses: true,
+      editMedicines: true,
+      receiveCareUpdates: true,
+      sendMessages: true,
+    };
 
   const handleApproveRequest = async (conn) => {
     const id = conn.id || conn.accessId;

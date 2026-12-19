@@ -65,13 +65,19 @@ export function MedicineDetailsPage() {
       let allowHistory = isOwner;
 
       if (!isOwner) {
-        const conn = await getConnectionRecord(med.patientId, firebaseUser.uid).catch(() => null);
-        if (conn?.accessStatus === 'active') {
+        const [connToMe, connFromMe] = await Promise.all([
+          getConnectionRecord(med.patientId, firebaseUser.uid).catch(() => null),
+          getConnectionRecord(firebaseUser.uid, med.patientId).catch(() => null),
+        ]);
+        const activeConns = [connToMe, connFromMe].filter((c) => c?.accessStatus === 'active');
+        for (const conn of activeConns) {
           const perms = sanitizePermissions(conn.permissions);
-          allowView = perms.viewMedicines || perms.editMedicines;
-          allowEdit = perms.editMedicines;
-          allowRx = perms.managePrescriptions;
-          allowHistory = perms.viewReminderHistory || perms.viewMedicines || perms.editMedicines;
+          if (perms.viewMedicines || perms.editMedicines) allowView = true;
+          if (perms.editMedicines) allowEdit = true;
+          if (perms.managePrescriptions) allowRx = true;
+          if (perms.viewReminderHistory || perms.viewMedicines || perms.editMedicines) {
+            allowHistory = true;
+          }
         }
       }
 

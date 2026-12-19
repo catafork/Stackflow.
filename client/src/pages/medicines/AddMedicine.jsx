@@ -8,15 +8,15 @@ import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { createMedicineSchedule } from '../../services/medicineScheduleService';
 import { createMedicineRecord } from '../../services/medicineService';
-import { sanitizePermissions } from '../../utils/validation';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 
 export function AddMedicinePage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { activeOutgoing } = useConnections();
+  const { activeIncoming, activeOutgoing } = useConnections();
   const navigate = useNavigate();
 
-  // Editable targets: always self + any connected owner who granted editMedicines
+  // Editable targets: self + EVERY connected family member (both incoming & outgoing) with editMedicines
   const editableProfiles = useMemo(() => {
     const list = [
       {
@@ -29,22 +29,25 @@ export function AddMedicinePage() {
       },
     ];
 
-    for (const conn of activeOutgoing) {
-      const perms = sanitizePermissions(conn.permissions);
-      if (!perms.editMedicines) continue;
-      const ownerId = conn.ownerId || conn.patientId;
-      if (!ownerId || ownerId === firebaseUser?.uid) continue;
+    const familyMembers = buildMutualFamilyMembers({
+      activeIncoming,
+      activeOutgoing,
+      currentUid: firebaseUser?.uid || '',
+    });
+
+    for (const member of familyMembers) {
+      if (!member.canEditMedicines) continue;
       list.push({
-        id: ownerId,
-        docId: ownerId,
-        patientId: ownerId,
-        fullName: conn.ownerName || 'Connected User',
+        id: member.uid,
+        docId: member.uid,
+        patientId: member.uid,
+        fullName: member.name,
         isSelf: false,
-        canManagePrescriptions: perms.managePrescriptions,
+        canManagePrescriptions: member.canManagePrescriptions,
       });
     }
     return list;
-  }, [firebaseUser, userProfile, activeOutgoing]);
+  }, [firebaseUser, userProfile, activeIncoming, activeOutgoing]);
 
   const requestedOwner = searchParams.get('ownerId') || searchParams.get('patientId') || '';
   const initialOwnerId = editableProfiles.some((p) => p.id === requestedOwner)
