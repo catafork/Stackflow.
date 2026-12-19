@@ -94,7 +94,7 @@ export function VerifyEmailPage() {
           <div className="section-subcard text-sm">
             <strong>Next steps:</strong>
             <ol style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
-              <li>Open the email from Medi Alarm (Firebase Auth).</li>
+              <li>Open the email from Medi Reminder (Firebase Auth).</li>
               <li>Click the verification link inside the email.</li>
               <li>Return here and click <strong>Refresh Verification Status</strong>.</li>
             </ol>

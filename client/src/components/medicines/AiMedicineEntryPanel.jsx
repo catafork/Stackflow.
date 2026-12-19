@@ -54,6 +54,7 @@ export function AiMedicineEntryPanel({
   const { firebaseUser } = useAuth();
   const uploadInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+  const analyzeInFlightRef = useRef(false);
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -99,7 +100,9 @@ export function AiMedicineEntryPanel({
   };
 
   const handleAnalyze = async () => {
-    if (!selectedFile || busy) return;
+    if (!selectedFile || busy || analyzeInFlightRef.current) return;
+    analyzeInFlightRef.current = true;
+    const isRetry = stage === 'failed';
     setError('');
     setBusy(true);
     setUploadProgress(0);
@@ -112,6 +115,7 @@ export function AiMedicineEntryPanel({
         file: selectedFile,
         imageHint,
         idToken,
+        forceRetry: isRetry,
         onProgress: setUploadProgress,
         onStage: setStage,
       });
@@ -120,6 +124,7 @@ export function AiMedicineEntryPanel({
       setStage('failed');
       setError(err.message || 'Could not extract medicine information.');
     } finally {
+      analyzeInFlightRef.current = false;
       setBusy(false);
     }
   };

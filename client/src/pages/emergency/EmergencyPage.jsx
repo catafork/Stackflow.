@@ -164,7 +164,7 @@ export function EmergencyPage() {
       relationship: getProfileTagLabel(person.tag),
       phoneNumber: phone,
       email,
-      notes: 'Connected via Medi Alarm',
+      notes: 'Connected via Medi Reminder',
       priority: contacts.length === 0 ? 'primary' : 'secondary',
     });
     setFormOpen(true);

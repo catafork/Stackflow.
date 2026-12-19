@@ -215,7 +215,7 @@ export function PatientProfile() {
   };
 
   if (loading) {
-    return <LoadingScreen message="Loading your Medi Alarm patient profile..." />;
+    return <LoadingScreen message="Loading your Medi Reminder patient profile..." />;
   }
 
   const initials = (values.fullName || 'P')

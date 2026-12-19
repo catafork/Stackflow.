@@ -206,7 +206,7 @@ router.get('/export', async (req, res, next) => {
     });
 
     const rows = [
-      ['Medi Alarm Tracking Report', `${range.startDate} to ${range.endDate}`],
+      ['Medi Reminder Tracking Report', `${range.startDate} to ${range.endDate}`],
       ['Metric', 'Value'],
       ['Scheduled', analytics.summary.totalScheduled],
       ['Eligible', analytics.summary.eligibleCount],

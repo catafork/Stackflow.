@@ -136,7 +136,7 @@ export function EmergencyContactForm({
               <span className="field-error">{errors.phoneNumber}</span>
             ) : (
               <span className="field-hint">
-                Include country code if calling internationally. No Medi Alarm account required.
+                Include country code if calling internationally. No Medi Reminder account required.
               </span>
             )}
           </div>

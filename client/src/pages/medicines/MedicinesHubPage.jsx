@@ -50,7 +50,7 @@ import { matchRoutineSlotLabel } from '../../utils/routineTimes';
 export function MedicinesHubPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { routineTimes } = usePreferences();
+  const { routineTimes, t } = usePreferences();
   const { activeIncoming, activeOutgoing, loading: connectionsLoading } = useConnections();
   const { pendingIncoming: pendingDeleteConfirmations, pendingByMedicineId } =
     useMedicineDeletionRequests();
@@ -124,6 +124,8 @@ export function MedicinesHubPage() {
     filteredMedicines,
     overviewStats,
     loading,
+    loadingMore,
+    hasMore,
     error,
     search,
     setSearch,
@@ -133,6 +135,7 @@ export function MedicinesHubPage() {
     setSortBy,
     resetFilters,
     refresh,
+    loadMore,
     addMedicine,
     editMedicine,
     changeMedicineStatus,
@@ -326,18 +329,16 @@ export function MedicinesHubPage() {
     <div className="container">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Medicines</h1>
-          <p className="page-subtitle">
-            Your medicines, schedules, and refills in one place.
-          </p>
+          <h1 className="page-title">{t('medicines.title')}</h1>
+          <p className="page-subtitle">{t('medicines.subtitle')}</p>
         </div>
 
         <div className="flex-row">
           <Link to="/refills" className="btn btn-secondary btn-sm">
-            Refills
+            {t('nav.refills')}
           </Link>
           <Link to="/reminders" className="btn btn-secondary btn-sm">
-            Reminders
+            {t('nav.reminders')}
           </Link>
           {canEditCurrent && (
             <button
@@ -350,7 +351,7 @@ export function MedicinesHubPage() {
               }}
             >
               <Plus size={16} />
-              <span>Add Medicine</span>
+              <span>{t('medicines.addMedicine')}</span>
             </button>
           )}
         </div>
@@ -368,7 +369,7 @@ export function MedicinesHubPage() {
       {/* Workspace Switcher — Mutual Family Collaboration */}
       <div className="workspace-switcher" role="group" aria-label="Choose care profile">
         <span className="text-sm text-muted" style={{ fontWeight: 600 }}>
-          Viewing:
+          {t('medicines.viewing')}
         </span>
         <button
           type="button"
@@ -376,7 +377,7 @@ export function MedicinesHubPage() {
           onClick={() => setSelectedOwnerId('self')}
         >
           <User size={15} />
-          <span>My Medicines</span>
+          <span>{t('medicines.myMedicines')}</span>
         </button>
 
         {accessibleFamily.map((member) => {
@@ -399,7 +400,7 @@ export function MedicinesHubPage() {
                   fontSize: '0.7rem',
                 }}
               >
-                {member.canEditMedicines ? 'Can Add/Edit' : 'View Only'}
+                {member.canEditMedicines ? t('medicines.canAddEdit') : 'View Only'}
               </span>
             </button>
           );
@@ -435,28 +436,28 @@ export function MedicinesHubPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <div>
-            <div className="stat-label">Total Medicines</div>
+            <div className="stat-label">{t('medicines.total')}</div>
             <div className="stat-value">{overviewStats.total}</div>
           </div>
           <Pill size={22} color="#0f766e" />
         </div>
         <div className="stat-card">
           <div>
-            <div className="stat-label">Active</div>
+            <div className="stat-label">{t('medicines.active')}</div>
             <div className="stat-value">{overviewStats.active}</div>
           </div>
           <CheckCircle2 size={22} color="#15803d" />
         </div>
         <div className="stat-card">
           <div>
-            <div className="stat-label">Completed</div>
+            <div className="stat-label">{t('medicines.completed')}</div>
             <div className="stat-value">{overviewStats.completed}</div>
           </div>
           <CalendarClock size={22} color="#0369a1" />
         </div>
         <div className="stat-card">
           <div>
-            <div className="stat-label">Discontinued</div>
+            <div className="stat-label">{t('medicines.discontinued')}</div>
             <div className="stat-value">{overviewStats.discontinued}</div>
           </div>
           <XCircle size={22} color="#b91c1c" />
@@ -472,7 +473,7 @@ export function MedicinesHubPage() {
               type="search"
               className="input"
               aria-label="Search medicines"
-              placeholder="Search by medicine name, generic name, ID, or Rx reference..."
+              placeholder={t('medicines.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -486,7 +487,15 @@ export function MedicinesHubPage() {
           >
             {MEDICINE_STATUS_FILTERS.map((f) => (
               <option key={f.value} value={f.value}>
-                {f.label}
+                {f.value === 'all'
+                  ? t('medicines.allStatuses')
+                  : f.value === 'active'
+                    ? t('medicines.active')
+                    : f.value === 'completed'
+                      ? t('medicines.completed')
+                      : f.value === 'discontinued'
+                        ? t('medicines.discontinued')
+                        : f.label}
               </option>
             ))}
           </select>
@@ -499,7 +508,15 @@ export function MedicinesHubPage() {
           >
             {MEDICINE_SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label}
+                {opt.value === 'newest'
+                  ? t('medicines.sortNewest')
+                  : opt.value === 'oldest'
+                    ? t('medicines.sortOldest')
+                    : opt.value === 'name_asc'
+                      ? t('medicines.sortNameAsc')
+                      : opt.value === 'name_desc'
+                        ? t('medicines.sortNameDesc')
+                        : opt.label}
               </option>
             ))}
           </select>
@@ -508,20 +525,20 @@ export function MedicinesHubPage() {
         {loading ? (
           <div className="flex-row" style={{ padding: '1.25rem 0' }}>
             <span className="spinner" />
-            <span className="text-muted">Loading medicine records...</span>
+            <span className="text-muted">{t('common.loading')}</span>
           </div>
         ) : filteredMedicines.length === 0 ? (
           <div className="empty-state">
-            <h3 style={{ margin: '0 0 0.35rem' }}>No medicines found</h3>
+            <h3 style={{ margin: '0 0 0.35rem' }}>{t('medicines.noMedicines')}</h3>
             <p className="text-muted text-sm" style={{ margin: '0 0 0.9rem' }}>
               {search || statusFilter !== 'all'
-                ? 'Try clearing your search or status filter.'
-                : `No medicines have been recorded for ${activeOwnerName} yet.`}
+                ? t('home.clearSearch')
+                : t('medicines.noMedicinesDesc', { name: activeOwnerName })}
             </p>
             <div className="flex-row" style={{ justifyContent: 'center' }}>
               {(search || statusFilter !== 'all') && (
                 <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-                  Clear Filters
+                  {t('home.clearSearch')}
                 </button>
               )}
               {canEditCurrent && (
@@ -534,7 +551,7 @@ export function MedicinesHubPage() {
                   }}
                 >
                   <Plus size={15} />
-                  <span>Add First Medicine</span>
+                  <span>{t('medicines.addFirst')}</span>
                 </button>
               )}
             </div>
@@ -579,19 +596,29 @@ export function MedicinesHubPage() {
                         {med.administrationRoute}
                       </div>
                       <div className="text-muted text-sm">
-                        Period: {med.startDate || '—'} to {med.endDate || 'Ongoing'}
+                        {t('medicines.period')}: {med.startDate || '—'} → {med.endDate || t('medicines.ongoing')}
                       </div>
 
                       {/* Highlighted Reminder Times Strip */}
                       <div className="med-time-highlight-row" aria-label="Scheduled reminder times">
                         {mergedTimes.length > 0 ? (
-                          mergedTimes.map((t) => {
-                            const slot = matchRoutineSlotLabel(t, routineTimes);
+                          mergedTimes.map((timeVal) => {
+                            const slot = matchRoutineSlotLabel(timeVal, routineTimes);
+                            const slotLabel =
+                              slot === 'Wake-up'
+                                ? t('routine.wakeup')
+                                : slot === 'Lunch'
+                                  ? t('routine.lunch')
+                                  : slot === 'Dinner'
+                                    ? t('routine.dinner')
+                                    : slot === 'Sleeping'
+                                      ? t('routine.sleep')
+                                      : slot;
                             return (
-                              <span key={t} className="med-time-highlight-chip">
+                              <span key={timeVal} className="med-time-highlight-chip">
                                 <Clock size={13} aria-hidden="true" />
-                                <span>{formatTime12Hour(t)}</span>
-                                {slot && <span className="med-time-slot-tag">{slot}</span>}
+                                <span>{formatTime12Hour(timeVal)}</span>
+                                {slotLabel && <span className="med-time-slot-tag">{slotLabel}</span>}
                               </span>
                             );
                           })
@@ -608,7 +635,7 @@ export function MedicinesHubPage() {
                               }}
                             >
                               <Clock size={13} />
-                              <span>No reminder time set · Add Time</span>
+                              <span>{t('medicines.noTimeSet')}</span>
                             </button>
                           )
                         )}
@@ -617,7 +644,7 @@ export function MedicinesHubPage() {
 
                     <div className="flex-row" style={{ flexWrap: 'wrap' }}>
                       <Link to={`/medicines/${medId}`} className="btn btn-secondary btn-sm">
-                        View Details
+                        {t('medicines.viewDetails')}
                       </Link>
                       {canEditCurrent && (
                         <>
@@ -630,7 +657,7 @@ export function MedicinesHubPage() {
                               setModalMode('edit');
                             }}
                           >
-                            Edit
+                            {t('medicines.edit')}
                           </button>
                           {med.status === 'active' && (
                             <>
@@ -644,7 +671,7 @@ export function MedicinesHubPage() {
                                 }}
                               >
                                 <CalendarClock size={14} />
-                                <span>+ Schedule</span>
+                                <span>{t('medicines.schedule')}</span>
                               </button>
                               <button
                                 type="button"
@@ -656,7 +683,7 @@ export function MedicinesHubPage() {
                                   setModalMode('status');
                                 }}
                               >
-                                Complete
+                                {t('medicines.complete')}
                               </button>
                               <button
                                 type="button"
@@ -668,7 +695,7 @@ export function MedicinesHubPage() {
                                   setModalMode('status');
                                 }}
                               >
-                                Discontinue
+                                {t('medicines.discontinue')}
                               </button>
                             </>
                           )}
@@ -679,7 +706,7 @@ export function MedicinesHubPage() {
                               className="btn btn-secondary btn-sm"
                               onClick={() => handleCancelDeletionReq(pendingDelete)}
                             >
-                              Cancel Delete Request
+                              {t('medicines.cancelDeleteReq')}
                             </button>
                           ) : (
                             <button
@@ -694,7 +721,9 @@ export function MedicinesHubPage() {
                               }}
                             >
                               <Trash2 size={14} />
-                              <span>{isMyMedicine ? 'Delete' : 'Request Delete'}</span>
+                              <span>
+                                {isMyMedicine ? t('medicines.delete') : t('medicines.requestDelete')}
+                              </span>
                             </button>
                           )}
                         </>
@@ -717,6 +746,18 @@ export function MedicinesHubPage() {
                 </article>
               );
             })}
+            {hasMore && (
+              <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={loadingMore}
+                  onClick={loadMore}
+                >
+                  {loadingMore ? t('medicines.loadingMore') : t('medicines.loadMore')}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

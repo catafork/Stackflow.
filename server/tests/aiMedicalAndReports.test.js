@@ -293,4 +293,89 @@ describe('Category 15 — Gemini Medical OCR, AI Medicine Extraction & Security 
     assert.equal(result.extractedFields.medicineName, 'Metformin');
     assert.equal(calledUrls.filter((c) => c.method === 'POST').length, 2);
   });
+
+  it('deduplicates concurrent & repeated identical Gemini requests, never caches failures, and honors bypassCache retries', async () => {
+    resetGeminiKeyHealthCache();
+    let postCount = 0;
+    let shouldFail = true;
+
+    const mockFetch = async () => {
+      postCount += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      if (shouldFail) {
+        return {
+          ok: false,
+          status: 500,
+          async json() {
+            return { error: { message: 'Temporary server error' } };
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        sourceType: 'prescription',
+                        extractedFields: { medicineName: 'Atorvastatin', strength: '20 mg' },
+                        fieldVerificationStatus: { medicineName: 'extracted', strength: 'extracted' },
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          };
+        },
+      };
+    };
+
+    const sampleBase64 = Buffer.from('unique-dedupe-image-bytes-xyz').toString('base64');
+
+    // 1. Failed request is NOT cached
+    await assert.rejects(() =>
+      extractMedicineImageWithGemini(
+        { base64Data: sampleBase64, mimeType: 'image/jpeg' },
+        { fetchImpl: mockFetch, apiKey: 'test-key-dedupe-12345' }
+      )
+    );
+    assert.equal(postCount, 1);
+
+    // 2. Retry succeeds and two concurrent identical requests coalesce into ONE Gemini call
+    shouldFail = false;
+    const [resA, resB] = await Promise.all([
+      extractMedicineImageWithGemini(
+        { base64Data: sampleBase64, mimeType: 'image/jpeg' },
+        { fetchImpl: mockFetch, apiKey: 'test-key-dedupe-12345' }
+      ),
+      extractMedicineImageWithGemini(
+        { base64Data: sampleBase64, mimeType: 'image/jpeg' },
+        { fetchImpl: mockFetch, apiKey: 'test-key-dedupe-12345' }
+      ),
+    ]);
+    assert.equal(resA.extractedFields.medicineName, 'Atorvastatin');
+    assert.equal(resB.extractedFields.medicineName, 'Atorvastatin');
+    assert.equal(postCount, 2);
+
+    // 3. Repeated identical submission within TTL hits server cache (0 extra Gemini calls)
+    const resC = await extractMedicineImageWithGemini(
+      { base64Data: sampleBase64, mimeType: 'image/jpeg' },
+      { fetchImpl: mockFetch, apiKey: 'test-key-dedupe-12345' }
+    );
+    assert.equal(resC.extractedFields.medicineName, 'Atorvastatin');
+    assert.equal(postCount, 2);
+
+    // 4. Explicit retry with bypassCache forces a fresh Gemini call
+    await extractMedicineImageWithGemini(
+      { base64Data: sampleBase64, mimeType: 'image/jpeg' },
+      { fetchImpl: mockFetch, apiKey: 'test-key-dedupe-12345', bypassCache: true }
+    );
+    assert.equal(postCount, 3);
+  });
 });

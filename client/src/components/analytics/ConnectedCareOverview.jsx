@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../../firebase/firebaseConfig';
+import { useDebouncedValue } from '../../hooks/useDebounce';
 import { AlertBanner } from '../common/AlertBanner';
 import { computeCompletionStats, computeWeeklyHistory } from '../../utils/adherenceEngine';
 import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { computeInventoryProjection, REFILL_STATUS_META } from '../../utils/refillEngine';
 import { getTodayIsoInTimezone, toMillisSafe } from '../../utils/reminderEngine';
+import { dedupeCachedRequest } from '../../utils/requestCache';
 import { getProfileTagLabel, sanitizePermissions } from '../../utils/validation';
 
 function getInitials(name = 'U') {
@@ -39,6 +41,7 @@ export function ConnectedCareOverview({
   currentUid = '',
 }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [filterMode, setFilterMode] = useState('all'); // all | low_adherence | refill_alerts
   const [summaries, setSummaries] = useState({});
   const [loading, setLoading] = useState(false);
@@ -101,70 +104,81 @@ export function ConnectedCareOverview({
           perms.viewMedicines;
         const canReadRefills = perms.viewRefillInfo || perms.manageRefills;
 
-        const [medsSnap, schSnap, remSnap, invSnap] = await Promise.all([
-          canReadMeds
-            ? getDocs(query(collection(db, 'medicines'), where('patientId', '==', ownerId), limit(100))).catch(() => null)
-            : Promise.resolve(null),
-          canReadMeds
-            ? getDocs(query(collection(db, 'medicineSchedules'), where('patientId', '==', ownerId), limit(100))).catch(() => null)
-            : Promise.resolve(null),
-          canReadReminders
-            ? getDocs(query(collection(db, 'medicineReminders'), where('userId', '==', ownerId), limit(250))).catch(() => null)
-            : Promise.resolve(null),
-          canReadRefills
-            ? getDocs(query(collection(db, 'medicineInventory'), where('userId', '==', ownerId), limit(100))).catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        const cacheKey = `connected-care:${ownerId}:${canReadMeds ? 1 : 0}${canReadReminders ? 1 : 0}${canReadRefills ? 1 : 0}:${todayIso}`;
+        const summaryData = await dedupeCachedRequest(
+          cacheKey,
+          async () => {
+            const [medsSnap, schSnap, remSnap, invSnap] = await Promise.all([
+              canReadMeds
+                ? getDocs(query(collection(db, 'medicines'), where('patientId', '==', ownerId), limit(100))).catch(() => null)
+                : Promise.resolve(null),
+              canReadMeds
+                ? getDocs(query(collection(db, 'medicineSchedules'), where('patientId', '==', ownerId), limit(100))).catch(() => null)
+                : Promise.resolve(null),
+              canReadReminders
+                ? getDocs(query(collection(db, 'medicineReminders'), where('userId', '==', ownerId), limit(250))).catch(() => null)
+                : Promise.resolve(null),
+              canReadRefills
+                ? getDocs(query(collection(db, 'medicineInventory'), where('userId', '==', ownerId), limit(100))).catch(() => null)
+                : Promise.resolve(null),
+            ]);
 
-        const medicines = medsSnap ? medsSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
-        const schedules = schSnap ? schSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
-        const reminders = remSnap ? remSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
-        const inventories = invSnap ? invSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+            const medicines = medsSnap ? medsSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
+            const schedules = schSnap ? schSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
+            const reminders = remSnap ? remSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [];
+            const inventories = invSnap ? invSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
 
-        const medMap = {};
-        for (const m of medicines) medMap[m.docId || m.medicineId] = m;
+            const medMap = {};
+            for (const m of medicines) medMap[m.docId || m.medicineId] = m;
 
-        const todayReminders = reminders.filter((r) => r.localDate === todayIso);
-        const todayStats = computeCompletionStats(todayReminders);
-        const overallStats = computeCompletionStats(reminders);
-        const weekly = computeWeeklyHistory(reminders, medMap, { endDateIso: todayIso });
+            const todayReminders = reminders.filter((r) => r.localDate === todayIso);
+            const todayStats = computeCompletionStats(todayReminders);
+            const overallStats = computeCompletionStats(reminders);
+            const weekly = computeWeeklyHistory(reminders, medMap, { endDateIso: todayIso });
 
-        const projectedInv = inventories.map((inv) => {
-          const med = medMap[inv.medicineId || inv.id] || null;
-          return {
-            ...inv,
-            ...computeInventoryProjection({ inventory: inv, medicine: med, schedules, todayIso }),
-            medicineName: med?.medicineName || inv.medicineName || 'Medicine',
-          };
-        });
+            const projectedInv = inventories.map((inv) => {
+              const med = medMap[inv.medicineId || inv.id] || null;
+              return {
+                ...inv,
+                ...computeInventoryProjection({ inventory: inv, medicine: med, schedules, todayIso }),
+                medicineName: med?.medicineName || inv.medicineName || 'Medicine',
+              };
+            });
 
-        const refillAlerts = projectedInv.filter((i) =>
-          ['out_of_stock', 'refill_required', 'refill_soon'].includes(i.refillStatus)
+            const refillAlerts = projectedInv.filter((i) =>
+              ['out_of_stock', 'refill_required', 'refill_soon'].includes(i.refillStatus)
+            );
+
+            const latestActivity = [...reminders]
+              .filter((r) => r.status === 'taken' || r.status === 'skipped' || r.status === 'missed')
+              .sort(
+                (a, b) =>
+                  Math.max(toMillisSafe(b.takenAt), toMillisSafe(b.skippedAt), toMillisSafe(b.scheduledAt)) -
+                  Math.max(toMillisSafe(a.takenAt), toMillisSafe(a.skippedAt), toMillisSafe(a.scheduledAt))
+              )[0] || null;
+
+            return {
+              ownerId,
+              activeMedicinesCount: medicines.filter((m) => m.status === 'active').length,
+              todayStats,
+              overallStats,
+              weeklyStats: weekly.stats,
+              upcomingToday: todayReminders.filter((r) => r.status === 'upcoming' || r.status === 'due'),
+              projectedInv,
+              refillAlerts,
+              latestActivity,
+              medMap,
+            };
+          },
+          { ttlMs: 45000 }
         );
-
-        const latestActivity = [...reminders]
-          .filter((r) => r.status === 'taken' || r.status === 'skipped' || r.status === 'missed')
-          .sort(
-            (a, b) =>
-              Math.max(toMillisSafe(b.takenAt), toMillisSafe(b.skippedAt), toMillisSafe(b.scheduledAt)) -
-              Math.max(toMillisSafe(a.takenAt), toMillisSafe(a.skippedAt), toMillisSafe(a.scheduledAt))
-          )[0] || null;
 
         return [
           ownerId,
           {
-            ownerId,
+            ...summaryData,
             conn,
             perms,
-            activeMedicinesCount: medicines.filter((m) => m.status === 'active').length,
-            todayStats,
-            overallStats,
-            weeklyStats: weekly.stats,
-            upcomingToday: todayReminders.filter((r) => r.status === 'upcoming' || r.status === 'due'),
-            projectedInv,
-            refillAlerts,
-            latestActivity,
-            medMap,
           },
         ];
       })
@@ -183,7 +197,7 @@ export function ConnectedCareOverview({
   }, [connKey]);
 
   const rows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return authorizedConnections
       .map((conn) => {
         const ownerId = conn.ownerId || conn.patientId;
@@ -205,7 +219,7 @@ export function ConnectedCareOverview({
         }
         return true;
       });
-  }, [authorizedConnections, summaries, searchQuery, filterMode]);
+  }, [authorizedConnections, summaries, debouncedSearch, filterMode]);
 
   const focused = focusedOwnerId ? summaries[focusedOwnerId] || null : null;
 

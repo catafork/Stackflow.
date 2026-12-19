@@ -1,6 +1,7 @@
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/firebaseConfig';
 import { withTimeout } from '../utils/firestoreHelpers';
+import { DEFAULT_ALARM_VOICE_ID, VALID_ALARM_VOICE_IDS } from '../utils/alarmAudio';
 import { DEFAULT_ROUTINE_TIMES, sanitizeRoutineTimes } from '../utils/routineTimes';
 
 export const VALID_THEMES = ['light', 'dark', 'system'];
@@ -14,6 +15,8 @@ export const DEFAULT_USER_SETTINGS = {
   reducedMotion: false,
   language: 'en',
   routineTimes: { ...DEFAULT_ROUTINE_TIMES },
+  voiceAlarmEnabled: true,
+  alarmVoice: DEFAULT_ALARM_VOICE_ID,
 };
 
 export const DEFAULT_PRIVACY_SETTINGS = {
@@ -36,6 +39,13 @@ export function sanitizeUserSettings(raw = {}) {
       ? raw.language
       : DEFAULT_USER_SETTINGS.language,
     routineTimes: sanitizeRoutineTimes(raw?.routineTimes),
+    voiceAlarmEnabled:
+      raw?.voiceAlarmEnabled !== undefined
+        ? Boolean(raw.voiceAlarmEnabled)
+        : DEFAULT_USER_SETTINGS.voiceAlarmEnabled,
+    alarmVoice: VALID_ALARM_VOICE_IDS.includes(raw?.alarmVoice)
+      ? raw.alarmVoice
+      : DEFAULT_USER_SETTINGS.alarmVoice,
   };
 }
 

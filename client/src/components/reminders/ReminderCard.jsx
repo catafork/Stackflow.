@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import {
   AlarmClock,
   CheckCircle2,
@@ -19,7 +19,7 @@ import {
   toMillisSafe,
 } from '../../utils/reminderEngine';
 
-export function ReminderCard({
+export const ReminderCard = memo(function ReminderCard({
   reminder,
   medicine = null,
   schedule = null,
@@ -232,4 +232,4 @@ export function ReminderCard({
       </div>
     </article>
   );
-}
+});

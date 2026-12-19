@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { ChatWindow } from '../../components/messages/ChatWindow';
 import { ConversationList } from '../../components/messages/ConversationList';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import {
   useConversationsOverview,
@@ -12,6 +13,7 @@ import { parseConversationParticipants } from '../../utils/messageValidation';
 
 export function MessagesPage() {
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const {
@@ -83,7 +85,7 @@ export function MessagesPage() {
   return (
     <div className="container">
       <div className="home-greeting" style={{ marginBottom: '1rem' }}>
-        <h1>Messages</h1>
+        <h1>{t('messages.title')}</h1>
       </div>
 
       {contactsError && (

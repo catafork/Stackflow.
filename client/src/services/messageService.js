@@ -40,7 +40,7 @@ function enforceClientRateLimit() {
   recentSendTimestamps.push(now);
 }
 
-function buildParticipantMeta(profile = {}, fallbackName = 'Medi Alarm User') {
+function buildParticipantMeta(profile = {}, fallbackName = 'Medi Reminder User') {
   return {
     name: String(profile?.fullName || profile?.name || fallbackName).slice(0, 120),
     photo: String(profile?.profileImage || profile?.photo || '').slice(0, 500),

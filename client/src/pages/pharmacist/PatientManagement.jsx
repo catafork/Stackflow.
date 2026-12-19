@@ -157,7 +157,7 @@ export function PatientManagement({ embedded = false }) {
           )}
           <p className="text-muted text-sm" style={{ margin: '0.2rem 0 0' }}>
             {isAdmin
-              ? 'Manage all Medi Alarm patient records and pharmacist assignments'
+              ? 'Manage all Medi Reminder patient records and pharmacist assignments'
               : 'Create, search, and monitor patients assigned to your pharmacy care'}
           </p>
         </div>

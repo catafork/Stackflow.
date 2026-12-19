@@ -22,6 +22,7 @@ import { AlertBanner } from '../../components/common/AlertBanner';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ReminderCard } from '../../components/reminders/ReminderCard';
 import { ReminderPreferencesForm } from '../../components/reminders/ReminderPreferencesForm';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useReminders } from '../../hooks/useReminders';
@@ -51,6 +52,7 @@ const EVENT_LABELS = {
 export function RemindersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const { activeOutgoing } = useConnections();
 
   const initialTab = searchParams.get('tab') || 'dashboard';
@@ -188,11 +190,8 @@ export function RemindersPage() {
     <div className="container">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Medicine Reminders &amp; Alarms</h1>
-          <p className="page-subtitle">
-            Automatic reminders generated from your active medicine schedules — confirm Taken,
-            Skipped, or Snooze in real time.
-          </p>
+          <h1 className="page-title">{t('reminders.title')}</h1>
+          <p className="page-subtitle">{t('reminders.subtitle')}</p>
         </div>
 
         <div className="flex-row">
@@ -204,12 +203,12 @@ export function RemindersPage() {
               disabled={syncing || isOffline}
             >
               <RefreshCw size={16} />
-              <span>{syncing ? 'Syncing...' : 'Sync Schedules'}</span>
+              <span>{syncing ? t('common.loading') : t('reminders.syncSchedules')}</span>
             </button>
           )}
           <Link to="/medicines" className="btn btn-primary">
             <Pill size={16} />
-            <span>Manage Schedules</span>
+            <span>{t('nav.medicines')}</span>
           </Link>
         </div>
       </div>

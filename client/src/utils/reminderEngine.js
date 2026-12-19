@@ -1,3 +1,4 @@
+import { DEFAULT_ALARM_VOICE_ID, VALID_ALARM_VOICE_IDS } from './alarmAudio';
 import { getBrowserTimezone } from './medicineValidation';
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -27,6 +28,8 @@ export const DEFAULT_REMINDER_PREFERENCES = {
   notificationsEnabled: true,
   webPushEnabled: false,
   soundEnabled: true,
+  voiceAlarmEnabled: true,
+  alarmVoice: DEFAULT_ALARM_VOICE_ID,
   soundTone: 'gentle_chime',
   soundVolume: 80,
   vibrationEnabled: true,
@@ -464,6 +467,13 @@ export function sanitizeReminderPreferences(raw = {}, fallbackTimezone = null) {
       raw?.soundEnabled !== undefined
         ? Boolean(raw.soundEnabled)
         : DEFAULT_REMINDER_PREFERENCES.soundEnabled,
+    voiceAlarmEnabled:
+      raw?.voiceAlarmEnabled !== undefined
+        ? Boolean(raw.voiceAlarmEnabled)
+        : DEFAULT_REMINDER_PREFERENCES.voiceAlarmEnabled,
+    alarmVoice: VALID_ALARM_VOICE_IDS.includes(raw?.alarmVoice)
+      ? raw.alarmVoice
+      : DEFAULT_REMINDER_PREFERENCES.alarmVoice,
     soundTone: validTones.has(raw?.soundTone)
       ? raw.soundTone
       : DEFAULT_REMINDER_PREFERENCES.soundTone,

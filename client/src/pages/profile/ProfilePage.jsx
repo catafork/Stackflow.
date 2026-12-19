@@ -20,8 +20,11 @@ import {
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
+import { VoiceAlarmSelector } from '../../components/profile/VoiceAlarmSelector';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useEmergencyContacts } from '../../hooks/useEmergencyContacts';
+import { getLocalizedProfileTagLabel } from '../../i18n/translations';
 import {
   getActiveCareInvites,
   updateUserProfile,
@@ -41,6 +44,7 @@ const TAG_ICONS = {
 
 export function ProfilePage() {
   const { firebaseUser, userProfile, setUserProfile } = useAuth();
+  const { t, language } = usePreferences();
   const { primaryContact, contacts: emergencyContacts } = useEmergencyContacts(
     firebaseUser?.uid || null,
     Boolean(firebaseUser?.uid)
@@ -235,10 +239,10 @@ export function ProfilePage() {
 
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: '1.15rem' }}>
-              {userProfile?.fullName || 'Medi Alarm User'}
+              {userProfile?.fullName || 'Medi Reminder User'}
             </div>
             <div className="text-muted text-sm" style={{ wordBreak: 'break-word' }}>
-              {currentTagLabel} · {userProfile?.email || firebaseUser?.email}
+              {getLocalizedProfileTagLabel(userProfile?.profileTag || userProfile?.role, language)} · {userProfile?.email || firebaseUser?.email}
             </div>
             {uploadProgress !== null && (
               <div className="text-sm" style={{ color: 'var(--primary)', marginTop: '0.2rem' }}>
@@ -266,9 +270,12 @@ export function ProfilePage() {
         </button>
       </section>
 
+      {/* Voice Alarm Picker (Default: Nepali Female, select & preview all voices) */}
+      <VoiceAlarmSelector />
+
       {/* 2. Grouped "Health & Care Sections" List (Inspired by Screenshot 6) */}
       <h2 style={{ margin: '0.35rem 0 0.75rem', fontSize: '1.15rem', fontWeight: 800 }}>
-        Health &amp; Care Sections
+        {t('profile.healthMenu')}
       </h2>
 
       <nav className="care-menu-card" aria-label="Health and Care Sections">
@@ -276,8 +283,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <CheckCircle2 size={22} color="#0d9488" />
             <div>
-              <div className="care-menu-title">Reminders &amp; Alarms</div>
-              <div className="care-menu-sub">Today&apos;s schedule, snooze &amp; alarm preferences</div>
+              <div className="care-menu-title">{t('reminders.title')}</div>
+              <div className="care-menu-sub">{t('profile.remindersDesc')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
@@ -287,8 +294,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <BarChart3 size={22} color="#15803d" />
             <div>
-              <div className="care-menu-title">Daily Summary &amp; Reports</div>
-              <div className="care-menu-sub">View daily, weekly, monthly charts &amp; export</div>
+              <div className="care-menu-title">{t('reports.title')}</div>
+              <div className="care-menu-sub">{t('profile.reportsDesc')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
@@ -298,8 +305,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <FileText size={22} color="#7c3aed" />
             <div>
-              <div className="care-menu-title">Medical Reports &amp; AI OCR</div>
-              <div className="care-menu-sub">Upload PDF/image lab reports for Gemini OCR &amp; summaries</div>
+              <div className="care-menu-title">{t('medicalReports.title')}</div>
+              <div className="care-menu-sub">{t('profile.medicalReportsDesc')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
@@ -309,8 +316,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <Package size={22} color="#2563eb" />
             <div>
-              <div className="care-menu-title">Medicine Refills &amp; Inventory</div>
-              <div className="care-menu-sub">Available stock, refill alerts &amp; run-out estimates</div>
+              <div className="care-menu-title">{t('refills.title')}</div>
+              <div className="care-menu-sub">{t('profile.refillsDesc')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
@@ -320,11 +327,11 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <HeartPulse size={22} color="#dc2626" />
             <div>
-              <div className="care-menu-title">Emergency Contacts &amp; Quick Call</div>
+              <div className="care-menu-title">{t('emergency.title')}</div>
               <div className="care-menu-sub">
                 {primaryContact
-                  ? `Primary: ${primaryContact.fullName} (${primaryContact.phoneNumber}) · ${emergencyContacts.length} saved`
-                  : 'Add primary & secondary contacts for one-tap manual calling'}
+                  ? `${primaryContact.fullName} (${primaryContact.phoneNumber}) · ${emergencyContacts.length}`
+                  : t('profile.emergencyDesc')}
               </div>
             </div>
           </div>
@@ -335,8 +342,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <Activity size={22} color="#2563eb" />
             <div>
-              <div className="care-menu-title">Family Monitoring Dashboard</div>
-              <div className="care-menu-sub">Live connected member adherence &amp; status</div>
+              <div className="care-menu-title">{t('family.monitoringTitle')}</div>
+              <div className="care-menu-sub">{t('reports.subtitle')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
@@ -346,8 +353,8 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <Bell size={22} color="#d97706" />
             <div>
-              <div className="care-menu-title">Notification Center &amp; Preferences</div>
-              <div className="care-menu-sub">Alerts, categories &amp; push notification settings</div>
+              <div className="care-menu-title">{t('notifications.title')}</div>
+              <div className="care-menu-sub">{t('profile.notificationsDesc')}</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />

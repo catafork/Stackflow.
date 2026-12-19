@@ -22,6 +22,7 @@ import {
 import { auth, db, storage } from '../firebase/firebaseConfig';
 import { getFriendlyAuthError } from '../utils/authErrors';
 import { withTimeout } from '../utils/firestoreHelpers';
+import { dedupeCachedRequest, invalidateCacheKey } from '../utils/requestCache';
 
 const ALLOWED_PROFILE_TAGS = new Set(['patient', 'family_member', 'pharmacist']);
 
@@ -34,13 +35,20 @@ const IMMUTABLE_PROFILE_KEYS = new Set([
   'reviewedBy',
 ]);
 
-export async function getUserProfile(uid) {
-  const snap = await withTimeout(
-    getDoc(doc(db, 'users', uid)),
-    12000,
-    'Timed out loading your profile from Cloud Firestore. Please verify Cloud Firestore Database is enabled in Firebase Console and check your connection.'
+export async function getUserProfile(uid, { forceRefresh = false } = {}) {
+  if (!uid) return null;
+  return dedupeCachedRequest(
+    `userProfile:${uid}`,
+    async () => {
+      const snap = await withTimeout(
+        getDoc(doc(db, 'users', uid)),
+        12000,
+        'Timed out loading your profile from Cloud Firestore. Please verify Cloud Firestore Database is enabled in Firebase Console and check your connection.'
+      );
+      return snap.exists() ? snap.data() : null;
+    },
+    { ttlMs: 30000, forceRefresh }
   );
-  return snap.exists() ? snap.data() : null;
 }
 
 export async function getPharmacistApplication() {
@@ -91,6 +99,8 @@ export async function createUserProfile(uid, payload) {
     'Saving your profile to Cloud Firestore timed out. Please verify Cloud Firestore Database is created and firestore.rules are published in Firebase Console.'
   );
 
+  invalidateCacheKey(`userProfile:${uid}`);
+
   const now = new Date();
   return {
     ...profileData,
@@ -126,6 +136,8 @@ export async function updateUserProfile(uid, updates) {
     'Saving profile changes timed out. Please check your connection and Firestore Database rules.'
   );
 
+  invalidateCacheKey(`userProfile:${uid}`);
+
   return {
     ...safeUpdates,
     updatedAt: new Date(),
@@ -137,6 +149,7 @@ export async function syncEmailVerifiedFlag(uid, emailVerified) {
     emailVerified: Boolean(emailVerified),
     updatedAt: serverTimestamp(),
   });
+  invalidateCacheKey(`userProfile:${uid}`);
 }
 
 export function uploadProfilePicture(uid, file, onProgress) {
@@ -229,8 +242,8 @@ export async function generateCareInviteCode(
         inviteCode: code,
         ownerId,
         patientId: ownerId,
-        ownerName: ownerName || 'Medi Alarm User',
-        patientName: ownerName || 'Medi Alarm User',
+        ownerName: ownerName || 'Medi Reminder User',
+        patientName: ownerName || 'Medi Reminder User',
         ownerEmail: ownerEmail || auth?.currentUser?.email || '',
         ownerPhoto: options.ownerPhoto || '',
         ownerTag,

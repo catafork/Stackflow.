@@ -423,7 +423,7 @@ export async function getOrInitializeOwnPatientRecord(uid, userProfile) {
   const initialRecord = {
     patientId: uid,
     userId: uid,
-    fullName: userProfile.fullName || 'Medi Alarm User',
+    fullName: userProfile.fullName || 'Medi Reminder User',
     dateOfBirth: userProfile.dateOfBirth || '',
     gender: userProfile.gender || '',
     phoneNumber: userProfile.phoneNumber || '',

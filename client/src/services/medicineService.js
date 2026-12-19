@@ -19,6 +19,11 @@ import {
   shouldAutoCompleteMedicine,
 } from '../utils/medicineValidation';
 import { toMillis } from '../utils/patientValidation';
+import {
+  dedupeCachedRequest,
+  invalidateCacheKey,
+  invalidateCachePrefix,
+} from '../utils/requestCache';
 import { ensureFreshVerifiedToken } from './authService';
 import { buildAuditLogEntry } from './medicineAuditService';
 import { notifyAuthorizedConnectedUsers } from './notificationService';
@@ -59,16 +64,63 @@ export async function fetchMedicinesForPharmacist({
   };
 }
 
-export async function fetchMedicinesForPatient(patientId) {
+export async function fetchMedicinesForPatient(patientId, { forceRefresh = false } = {}) {
   if (!patientId) return [];
-  const snap = await withTimeout(
-    getDocs(query(collection(db, 'medicines'), where('patientId', '==', patientId), limit(100))),
-    12000,
-    'Loading patient medicines timed out.'
+  return dedupeCachedRequest(
+    `medicines:patient:${patientId}`,
+    async () => {
+      const snap = await withTimeout(
+        getDocs(query(collection(db, 'medicines'), where('patientId', '==', patientId), limit(100))),
+        12000,
+        'Loading patient medicines timed out.'
+      );
+      const list = snap.docs.map((d) => ({ docId: d.id, ...d.data() }));
+      list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+      return list;
+    },
+    { ttlMs: 20000, forceRefresh }
   );
-  const list = snap.docs.map((d) => ({ docId: d.id, ...d.data() }));
-  list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-  return list;
+}
+
+/**
+ * Cursor-paginated medicines query for large datasets (default 30 per page).
+ * First page is deduplicated & briefly cached; subsequent pages stream via startAfter(lastDoc).
+ */
+export async function fetchMedicinesPageForPatient({
+  patientId,
+  pageSize = 30,
+  lastDoc = null,
+  forceRefresh = false,
+}) {
+  if (!patientId) return { medicines: [], lastDoc: null, hasMore: false };
+
+  const runQuery = async () => {
+    const constraints = [where('patientId', '==', patientId)];
+    if (lastDoc) constraints.push(startAfter(lastDoc));
+    constraints.push(limit(pageSize));
+
+    const snap = await withTimeout(
+      getDocs(query(collection(db, 'medicines'), ...constraints)),
+      12000,
+      'Loading medicines timed out.'
+    );
+    const medicines = snap.docs.map((d) => ({ docId: d.id, ...d.data() }));
+    medicines.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    return {
+      medicines,
+      lastDoc: snap.docs.length === pageSize ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  };
+
+  if (!lastDoc) {
+    return dedupeCachedRequest(
+      `medicines:page:${patientId}:${pageSize}`,
+      runQuery,
+      { ttlMs: 20000, forceRefresh }
+    );
+  }
+  return runQuery();
 }
 
 export function subscribeToPatientMedicines(patientId, onData, onError) {
@@ -100,13 +152,20 @@ export async function fetchMedicinesByPrescription(prescriptionId, pharmacistId,
   return snap.docs.map((d) => ({ docId: d.id, ...d.data() }));
 }
 
-export async function getMedicineById(medicineId) {
-  const snap = await withTimeout(
-    getDoc(doc(db, 'medicines', medicineId)),
-    12000,
-    'Loading medicine details timed out.'
+export async function getMedicineById(medicineId, { forceRefresh = false } = {}) {
+  if (!medicineId) return null;
+  return dedupeCachedRequest(
+    `medicines:doc:${medicineId}`,
+    async () => {
+      const snap = await withTimeout(
+        getDoc(doc(db, 'medicines', medicineId)),
+        12000,
+        'Loading medicine details timed out.'
+      );
+      return snap.exists() ? { docId: snap.id, ...snap.data() } : null;
+    },
+    { ttlMs: 20000, forceRefresh }
   );
-  return snap.exists() ? { docId: snap.id, ...snap.data() } : null;
 }
 
 export async function fetchMedicinesForOwners(ownerIds = []) {
@@ -213,6 +272,10 @@ export async function createMedicineRecord({
     throw error;
   }
 
+  invalidateCachePrefix(`medicines:patient:${ownerId}`);
+  invalidateCachePrefix(`medicines:page:${ownerId}`);
+  invalidateCachePrefix(`connected-care:${ownerId}`);
+
   const now = new Date();
   return {
     docId: medicineId,
@@ -299,6 +362,10 @@ export async function updateMedicineRecord({
   batch.set(doc(db, 'medicineAuditLogs', auditEntry.logId), auditEntry);
 
   await withTimeout(batch.commit(), 15000, 'Saving medicine changes timed out.');
+  invalidateCacheKey(`medicines:doc:${medicineId}`);
+  invalidateCachePrefix(`medicines:patient:${existingMedicine.patientId}`);
+  invalidateCachePrefix(`medicines:page:${existingMedicine.patientId}`);
+  invalidateCachePrefix(`connected-care:${existingMedicine.patientId}`);
 
   return {
     ...existingMedicine,
@@ -370,6 +437,10 @@ export async function updateMedicineStatus({
 
   batch.set(doc(db, 'medicineAuditLogs', auditEntry.logId), auditEntry);
   await withTimeout(batch.commit(), 15000, 'Updating medicine status timed out.');
+  invalidateCacheKey(`medicines:doc:${medicineId}`);
+  invalidateCachePrefix(`medicines:patient:${existingMedicine.patientId}`);
+  invalidateCachePrefix(`medicines:page:${existingMedicine.patientId}`);
+  invalidateCachePrefix(`connected-care:${existingMedicine.patientId}`);
 
   if (status === 'completed' || status === 'discontinued') {
     cleanupFutureUnconfirmedReminders({
@@ -381,7 +452,7 @@ export async function updateMedicineStatus({
       ownerId: existingMedicine.patientId,
       actorId: updatedBy,
       title: status === 'discontinued' ? 'Medicine Discontinued' : 'Medicine Course Completed',
-      message: `A medicine record was marked as ${status}. Open Medi Alarm to view updated schedules.`,
+      message: `A medicine record was marked as ${status}. Open Medi Reminder to view updated schedules.`,
       category: 'medicine_update',
       eventType: status === 'discontinued' ? 'medicine_discontinued' : 'medicine_completed',
       actionUrl: `/connected/${existingMedicine.patientId}`,

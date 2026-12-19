@@ -227,7 +227,7 @@ router.post('/conversations/:peerId/messages', messageSendLimiter, async (req, r
 
     const senderData = senderSnap.exists ? senderSnap.data() : {};
     const peerData = peerSnap.exists ? peerSnap.data() : {};
-    const senderName = senderData.fullName || req.user.name || 'Medi Alarm User';
+    const senderName = senderData.fullName || req.user.name || 'Medi Reminder User';
 
     const senderMeta = {
       name: senderName,
@@ -235,7 +235,7 @@ router.post('/conversations/:peerId/messages', messageSendLimiter, async (req, r
       profileTag: senderData.profileTag || senderData.role || 'patient',
     };
     const peerMeta = {
-      name: peerData.fullName || 'Medi Alarm User',
+      name: peerData.fullName || 'Medi Reminder User',
       photo: peerData.profileImage || '',
       profileTag: peerData.profileTag || peerData.role || 'patient',
     };

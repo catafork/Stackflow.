@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -22,6 +22,7 @@ import {
   MEDICAL_REPORT_CATEGORIES,
   PROCESSING_STATUS_META,
 } from '../../utils/aiMedicalValidation';
+import { usePreferences } from '../../context/PreferencesContext';
 import { AlertBanner } from '../common/AlertBanner';
 import { Modal } from '../common/Modal';
 
@@ -45,6 +46,7 @@ export function MedicalReportViewer({
   onDelete,
   onClose,
 }) {
+  const { t } = usePreferences();
   const [activeView, setActiveView] = useState('summary'); // summary | text | original
   const [signedUrl, setSignedUrl] = useState('');
   const [isObjectUrl, setIsObjectUrl] = useState(false);
@@ -52,6 +54,9 @@ export function MedicalReportViewer({
   const [urlLoading, setUrlLoading] = useState(false);
   const [urlError, setUrlError] = useState('');
   const [copiedText, setCopiedText] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaForm, setMetaForm] = useState({
@@ -144,7 +149,8 @@ export function MedicalReportViewer({
     try {
       await navigator.clipboard.writeText(report.extractedText || '');
       setCopiedText(true);
-      setTimeout(() => setCopiedText(false), 2000);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedText(false), 2000);
     } catch {
       // Ignore clipboard failure
     }
@@ -181,7 +187,7 @@ export function MedicalReportViewer({
             <span className="badge badge-info">{report.category}</span>
             <span className={`badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
             {isLocalReportPath(report.storagePath) && (
-              <span className="badge badge-neutral">Saved on Device</span>
+              <span className="badge badge-neutral">{t('medicalReports.savedOnDevice')}</span>
             )}
             {report.reportDate && <span className="text-muted text-sm">{report.reportDate}</span>}
           </div>
@@ -189,7 +195,7 @@ export function MedicalReportViewer({
           <div className="flex-row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-secondary btn-xs" onClick={handleDownload}>
               <Download size={14} />
-              <span>Download</span>
+              <span>{t('medicalReports.download')}</span>
             </button>
             {canEdit && (
               <>
@@ -200,7 +206,7 @@ export function MedicalReportViewer({
                   onClick={() => onRetry?.(report)}
                 >
                   <RefreshCw size={14} />
-                  <span>{retrying ? 'Processing...' : 'Retry AI OCR'}</span>
+                  <span>{retrying ? t('common.loading') : t('medicalReports.retryOcr')}</span>
                 </button>
                 <button
                   type="button"
@@ -208,7 +214,7 @@ export function MedicalReportViewer({
                   onClick={() => setEditingMeta((v) => !v)}
                 >
                   <Edit3 size={14} />
-                  <span>Edit Details</span>
+                  <span>{t('medicalReports.editDetails')}</span>
                 </button>
               </>
             )}
@@ -220,7 +226,7 @@ export function MedicalReportViewer({
                 onClick={() => setConfirmDeleteOpen(true)}
               >
                 <Trash2 size={14} />
-                <span>Delete</span>
+                <span>{t('common.delete')}</span>
               </button>
             )}
           </div>
@@ -309,7 +315,7 @@ export function MedicalReportViewer({
             onClick={() => setActiveView('summary')}
           >
             <Sparkles size={15} />
-            <span>AI Summary</span>
+            <span>{t('medicalReports.aiSummary')}</span>
           </button>
           <button
             type="button"
@@ -319,7 +325,7 @@ export function MedicalReportViewer({
             onClick={() => setActiveView('text')}
           >
             <FileSearch size={15} />
-            <span>Extracted Text</span>
+            <span>{t('medicalReports.extractedText')}</span>
           </button>
           <button
             type="button"
@@ -329,7 +335,7 @@ export function MedicalReportViewer({
             onClick={() => setActiveView('original')}
           >
             <FileText size={15} />
-            <span>Original Report</span>
+            <span>{t('medicalReports.originalReport')}</span>
           </button>
         </div>
 

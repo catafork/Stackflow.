@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Search, Users } from 'lucide-react';
+import { usePreferences } from '../../context/PreferencesContext';
+import { useDebouncedValue } from '../../hooks/useDebounce';
 import {
   formatConversationPreviewTime,
   formatPresenceStatus,
@@ -15,7 +17,7 @@ function getInitials(name = 'U') {
     .toUpperCase();
 }
 
-export function ConversationList({
+export const ConversationList = memo(function ConversationList({
   authorizedContacts = [],
   lockedContacts = [],
   selectedPeerUid = null,
@@ -23,23 +25,25 @@ export function ConversationList({
   loading = false,
   onSelectPeer,
 }) {
+  const { t } = usePreferences();
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
 
   const filteredAuthorized = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (!q) return authorizedContacts;
     return authorizedContacts.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         (c.conversation?.lastMessageText || '').toLowerCase().includes(q)
     );
-  }, [authorizedContacts, searchQuery]);
+  }, [authorizedContacts, debouncedSearch]);
 
   const filteredLocked = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (!q) return lockedContacts;
     return lockedContacts.filter((c) => c.name.toLowerCase().includes(q));
-  }, [lockedContacts, searchQuery]);
+  }, [lockedContacts, debouncedSearch]);
 
   return (
     <aside className="chat-sidebar" aria-label="Conversations">
@@ -50,7 +54,7 @@ export function ConversationList({
             type="search"
             className="input"
             style={{ borderRadius: '14px', background: 'var(--surface-muted)' }}
-            placeholder="Search family conversations..."
+            placeholder={t('messages.searchPlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Search conversations"
@@ -61,22 +65,20 @@ export function ConversationList({
       <div className="chat-sidebar-list" style={{ gap: '0.55rem', padding: '0.75rem' }}>
         {loading ? (
           <div className="text-muted text-sm" style={{ padding: '1rem' }}>
-            Loading conversations...
+            {t('messages.loading')}
           </div>
         ) : filteredAuthorized.length === 0 && filteredLocked.length === 0 ? (
           <div className="empty-state" style={{ margin: '0.5rem', padding: '1.35rem 1rem' }}>
             <Users size={26} color="#64748b" style={{ marginBottom: '0.5rem' }} />
             <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>
-              {searchQuery ? 'No matching conversations' : 'No conversations yet'}
+              {searchQuery ? t('messages.emptyMatch') : t('messages.emptyTitle')}
             </div>
             <p className="text-muted text-sm" style={{ margin: '0 0 0.85rem' }}>
-              {searchQuery
-                ? 'Try another search term.'
-                : 'Connect with a family member and turn on messaging to start chatting.'}
+              {searchQuery ? t('messages.tryAnother') : t('messages.emptyDesc')}
             </p>
             {!searchQuery && (
               <Link to="/connections" className="btn btn-primary btn-sm">
-                Go to Family
+                {t('messages.goToFamily')}
               </Link>
             )}
           </div>
@@ -89,8 +91,8 @@ export function ConversationList({
               const previewTime = formatConversationPreviewTime(conv?.lastMessageAt);
               const isOwnLast = conv?.lastMessageSenderId === currentUid;
               const previewText = conv?.lastMessageText
-                ? `${isOwnLast ? 'You: ' : ''}${conv.lastMessageText}`
-                : 'Tap to start chatting in real time';
+                ? `${isOwnLast ? `${t('messages.you')}: ` : ''}${conv.lastMessageText}`
+                : t('messages.tapToChat');
               const hasUnread = contact.unreadCount > 0;
 
               return (
@@ -162,7 +164,7 @@ export function ConversationList({
               <div className="chat-locked-section">
                 <div className="chat-locked-heading">
                   <Lock size={13} />
-                  <span>Messaging Off ({filteredLocked.length})</span>
+                  <span>{t('messages.messagingOff', { count: filteredLocked.length })}</span>
                 </div>
                 {filteredLocked.map((contact) => {
                   const selected = contact.peerUid === selectedPeerUid;
@@ -182,7 +184,7 @@ export function ConversationList({
                           <Lock size={13} color="#64748b" />
                         </div>
                         <span className="chat-contact-preview">
-                          Enable messaging in Family settings
+                          {t('messages.enableInFamily')}
                         </span>
                       </div>
                     </button>
@@ -195,4 +197,4 @@ export function ConversationList({
       </div>
     </aside>
   );
-}
+});

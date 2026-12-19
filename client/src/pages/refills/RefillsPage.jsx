@@ -19,8 +19,10 @@ import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
 import { InventoryConfigForm } from '../../components/refills/InventoryConfigForm';
 import { RefillActionForm } from '../../components/refills/RefillActionModal';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
+import { useDebouncedValue } from '../../hooks/useDebounce';
 import { useInventory } from '../../hooks/useInventory';
 import {
   adjustMedicineQuantity,
@@ -44,12 +46,14 @@ const STATUS_FILTERS = [
 export function RefillsPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
   const [activeTab, setActiveTab] = useState('inventory'); // inventory | refill_history | adjustments
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [configModal, setConfigModal] = useState(null); // { medicine, existingInventory }
@@ -111,7 +115,7 @@ export function RefillsPage() {
   } = useInventory({ targetUserId, canView });
 
   const filteredInventory = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
     return projectedInventory
       .filter((item) => {
         if (statusFilter !== 'all' && item.refillStatus !== statusFilter) return false;
@@ -128,7 +132,7 @@ export function RefillsPage() {
         if (pa !== pb) return pa - pb;
         return a.medicineName.localeCompare(b.medicineName);
       });
-  }, [projectedInventory, searchQuery, statusFilter]);
+  }, [projectedInventory, debouncedSearchQuery, statusFilter]);
 
   const handleSaveConfig = async (formValues) => {
     if (!configModal?.medicine) return;
@@ -220,21 +224,18 @@ export function RefillsPage() {
         <div>
           <div className="flex-row" style={{ gap: '0.55rem' }}>
             <Package size={25} color="var(--primary)" />
-            <h1 className="page-title">Medicine Inventory &amp; Refill Reminders</h1>
+            <h1 className="page-title">{t('refills.title')}</h1>
           </div>
-          <p className="page-subtitle">
-            Track available medicine quantities, configure refill thresholds, view estimated run-out
-            dates, and record refill transactions.
-          </p>
+          <p className="page-subtitle">{t('refills.subtitle')}</p>
         </div>
 
         <div className="flex-row">
           <Link to="/reports" className="btn btn-secondary btn-sm">
-            View Analytics Reports
+            {t('reports.title')}
           </Link>
           <Link to="/medicines" className="btn btn-primary btn-sm">
             <Pill size={15} />
-            <span>Manage Medicines</span>
+            <span>{t('nav.medicines')}</span>
           </Link>
         </div>
       </div>

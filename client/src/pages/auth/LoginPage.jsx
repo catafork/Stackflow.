@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { PasswordInput } from '../../components/auth/PasswordInput';
 import { AlertBanner } from '../../components/common/AlertBanner';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { continueWithGoogle, loginWithEmail } from '../../services/authService';
 import { getFriendlyAuthError } from '../../utils/authErrors';
@@ -12,6 +13,7 @@ import { getDashboardPathForUser, validateEmail } from '../../utils/validation';
 export function LoginPage() {
   const navigate = useNavigate();
   const { hydrateAuthState, setPendingAuthFlow } = useAuth();
+  const { t } = usePreferences();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,10 +74,8 @@ export function LoginPage() {
     <div className="page-center">
       <div className="card auth-card">
         <div className="card-header">
-          <h1 className="card-title">Welcome back to Medi Alarm</h1>
-          <p className="card-subtitle">
-            Sign in to manage medicine reminders, family care connections, and profiles.
-          </p>
+          <h1 className="card-title">{t('auth.welcomeBack')}</h1>
+          <p className="card-subtitle">{t('auth.loginSubtitle')}</p>
         </div>
 
         <div className="form-stack">
@@ -85,15 +85,15 @@ export function LoginPage() {
             onClick={handleGoogleSignIn}
             loading={googleLoading}
             disabled={submitting}
-            label="Continue with Google"
+            label={t('auth.continueGoogle')}
           />
 
-          <div className="divider">or sign in with email</div>
+          <div className="divider">{t('auth.orEmail')}</div>
 
           <form className="form-stack" onSubmit={handleSubmit} noValidate>
             <div className="form-field">
               <label htmlFor="login-email" className="form-label">
-                Email Address
+                {t('auth.email')}
               </label>
               <input
                 id="login-email"
@@ -109,10 +109,10 @@ export function LoginPage() {
 
             <PasswordInput
               id="login-password"
-              label="Password"
+              label={t('auth.password')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
+              placeholder="••••••••"
               autoComplete="current-password"
             />
 
@@ -126,7 +126,7 @@ export function LoginPage() {
                 <span>Keep me signed in</span>
               </label>
               <Link to="/forgot-password" className="text-sm">
-                Forgot password?
+                {t('auth.forgotPassword')}
               </Link>
             </div>
 
@@ -138,19 +138,19 @@ export function LoginPage() {
               {submitting ? (
                 <>
                   <span className="spinner spinner-sm" style={{ borderTopColor: '#fff' }} />
-                  <span>Signing in...</span>
+                  <span>{t('auth.signingIn')}</span>
                 </>
               ) : (
                 <>
                   <LogIn size={18} />
-                  <span>Sign In</span>
+                  <span>{t('auth.signInBtn')}</span>
                 </>
               )}
             </button>
           </form>
 
           <p className="text-muted text-sm" style={{ textAlign: 'center', margin: '0.5rem 0 0' }}>
-            New to Medi Alarm? <Link to="/register">Create an account</Link>
+            {t('auth.newToApp')} <Link to="/register">{t('auth.createAnAccount')}</Link>
           </p>
         </div>
       </div>

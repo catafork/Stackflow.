@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSharedNotificationsContext } from '../context/RealtimeDataContext';
 import {
   deleteNotificationRecord,
   markAllNotificationsRead,
@@ -15,6 +16,7 @@ import {
 import { useAuth } from './useAuth';
 
 export function useNotifications() {
+  const shared = useSharedNotificationsContext();
   const { firebaseUser } = useAuth();
   const uid = firebaseUser?.uid || null;
 
@@ -24,6 +26,7 @@ export function useNotifications() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (shared) return undefined;
     if (!uid) {
       setRawNotifications([]);
       setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
@@ -56,7 +59,7 @@ export function useNotifications() {
       unsubNotif();
       unsubPrefs();
     };
-  }, [uid]);
+  }, [shared, uid]);
 
   // Respect user's own notification preferences cleanly
   const notifications = useMemo(
@@ -99,17 +102,34 @@ export function useNotifications() {
     [uid]
   );
 
-  return {
-    notifications,
-    rawNotifications,
-    groupedByDate,
-    unreadCount,
-    preferences,
-    loading,
-    error,
-    markRead,
-    markAllRead,
-    dismiss,
-    updatePreferences,
-  };
+  const localValue = useMemo(
+    () => ({
+      notifications,
+      rawNotifications,
+      groupedByDate,
+      unreadCount,
+      preferences,
+      loading,
+      error,
+      markRead,
+      markAllRead,
+      dismiss,
+      updatePreferences,
+    }),
+    [
+      notifications,
+      rawNotifications,
+      groupedByDate,
+      unreadCount,
+      preferences,
+      loading,
+      error,
+      markRead,
+      markAllRead,
+      dismiss,
+      updatePreferences,
+    ]
+  );
+
+  return shared || localValue;
 }

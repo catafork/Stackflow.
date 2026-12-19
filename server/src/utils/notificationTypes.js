@@ -71,41 +71,41 @@ export function buildPrivacySafePushContent({
   if (category === 'medicine') {
     if (eventType === 'reminder_missed' || eventType === 'missed') {
       return {
-        title: 'Medi Alarm — Missed Reminder',
-        body: 'A scheduled medicine reminder passed its confirmation window. Open Medi Alarm to view details.',
+        title: 'Medi Reminder — Missed Reminder',
+        body: 'A scheduled medicine reminder passed its confirmation window. Open Medi Reminder to view details.',
       };
     }
     return {
-      title: 'Medi Alarm — Medicine Reminder',
-      body: 'You have a scheduled medicine reminder due. Open Medi Alarm to view and confirm.',
+      title: 'Medi Reminder — Medicine Reminder',
+      body: 'You have a scheduled medicine reminder due. Open Medi Reminder to view and confirm.',
     };
   }
 
   if (category === 'family') {
     return {
-      title: 'Medi Alarm — Care Circle Update',
-      body: 'A connected user recorded a medicine activity update. Open Medi Alarm to view.',
+      title: 'Medi Reminder — Care Circle Update',
+      body: 'A connected user recorded a medicine activity update. Open Medi Reminder to view.',
     };
   }
 
   if (category === 'refill') {
     return {
-      title: 'Medi Alarm — Refill Reminder',
-      body: 'A tracked medicine may need a refill soon. Open Medi Alarm to review inventory details.',
+      title: 'Medi Reminder — Refill Reminder',
+      body: 'A tracked medicine may need a refill soon. Open Medi Reminder to review inventory details.',
     };
   }
 
   if (category === 'medicine_update') {
     return {
-      title: 'Medi Alarm — Schedule or Prescription Update',
-      body: 'There is a medicine schedule or prescription update. Open Medi Alarm to view details.',
+      title: 'Medi Reminder — Schedule or Prescription Update',
+      body: 'There is a medicine schedule or prescription update. Open Medi Reminder to view details.',
     };
   }
 
   if (category === 'message') {
     return {
-      title: 'Medi Alarm — New Message',
-      body: 'You received a new message from a connected user. Open Medi Alarm to read.',
+      title: 'Medi Reminder — New Message',
+      body: 'You received a new message from a connected user. Open Medi Reminder to read.',
     };
   }
 

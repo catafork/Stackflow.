@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { subscribeToMedicalReports } from '../services/medicalReportService';
 import { buildComparableLabHistory } from '../utils/aiMedicalValidation';
+import { useDebouncedValue } from './useDebounce';
 
 export function useMedicalReports(ownerId, enabled = true) {
   const [reports, setReports] = useState([]);
@@ -8,6 +9,7 @@ export function useMedicalReports(ownerId, enabled = true) {
   const [error, setError] = useState('');
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
@@ -44,7 +46,7 @@ export function useMedicalReports(ownerId, enabled = true) {
   }, [ownerId, enabled]);
 
   const filteredReports = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return reports.filter((rep) => {
       if (categoryFilter !== 'all' && rep.category !== categoryFilter) return false;
       if (statusFilter !== 'all' && rep.processingStatus !== statusFilter) return false;
@@ -67,7 +69,7 @@ export function useMedicalReports(ownerId, enabled = true) {
       }
       return true;
     });
-  }, [reports, search, categoryFilter, statusFilter, dateFrom, dateTo]);
+  }, [reports, debouncedSearch, categoryFilter, statusFilter, dateFrom, dateTo]);
 
   const stats = useMemo(() => {
     const byCategory = {};

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Eye,
+  Globe,
   Home,
   LogOut,
   MessageSquare,
@@ -17,14 +18,16 @@ import {
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
+import { useThrottledCallback } from '../../hooks/useDebounce';
 import { usePresenceHeartbeat, useUnreadMessagesBadge } from '../../hooks/useMessaging';
+import { getLocalizedProfileTagLabel } from '../../i18n/translations';
 import { logoutUser } from '../../services/authService';
-import { getDashboardPathForUser, getProfileTagLabel } from '../../utils/validation';
+import { getDashboardPathForUser } from '../../utils/validation';
 import { NotificationPopover } from '../notifications/NotificationPopover';
 
 export function Navbar() {
   const { firebaseUser, userProfile } = useAuth();
-  const { settings, resolvedTheme, updateSettings, t } = usePreferences();
+  const { settings, language, resolvedTheme, updateSettings, t } = usePreferences();
   const unreadMessages = useUnreadMessagesBadge();
   const navigate = useNavigate();
   const location = useLocation();
@@ -48,6 +51,10 @@ export function Navbar() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  const handleWindowResize = useThrottledCallback(() => {
+    setMenuOpen(false);
+  }, 200);
+
   useEffect(() => {
     if (!menuOpen) return undefined;
     const handleClickOutside = (e) => {
@@ -60,11 +67,13 @@ export function Navbar() {
     };
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleEsc);
+    window.addEventListener('resize', handleWindowResize, { passive: true });
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('resize', handleWindowResize);
     };
-  }, [menuOpen]);
+  }, [menuOpen, handleWindowResize]);
 
   const handleLogout = async () => {
     setMenuOpen(false);
@@ -81,7 +90,14 @@ export function Navbar() {
     .join('')
     .slice(0, 2)
     .toUpperCase();
-  const profileTagLabel = getProfileTagLabel(userProfile?.profileTag || userProfile?.role);
+  const profileTagLabel = getLocalizedProfileTagLabel(
+    userProfile?.profileTag || userProfile?.role,
+    language
+  );
+
+  const handleToggleLanguage = () => {
+    updateSettings({ language: language === 'ne' ? 'en' : 'ne' });
+  };
 
   return (
     <>
@@ -90,10 +106,10 @@ export function Navbar() {
           <Link to={homePath} className="brand">
             <img
               src="/medi_reminder_logo.svg"
-              alt="Medi Alarm logo"
+              alt="Medi Reminder logo"
               className="brand-logo-img"
             />
-            <span>Medi Alarm</span>
+            <span>Medi Reminder</span>
           </Link>
 
           {/* Clean 5-Destination Primary Navigation (Desktop) */}
@@ -128,7 +144,18 @@ export function Navbar() {
           )}
 
           {/* Right Clean Utility Controls */}
-          <div className="flex-row" style={{ gap: '0.55rem' }}>
+          <div className="flex-row" style={{ gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="lang-toggle-btn"
+              onClick={handleToggleLanguage}
+              aria-label={language === 'ne' ? 'Switch language to English' : 'भाषा नेपालीमा बदल्नुहोस्'}
+              title={language === 'ne' ? 'Switch to English' : 'नेपालीमा हेर्नुहोस्'}
+            >
+              <Globe size={14} aria-hidden="true" />
+              <span>{language === 'ne' ? 'EN' : 'नेपाली'}</span>
+            </button>
+
             {canNavigateApp && <NotificationPopover />}
 
             <div className="nav-utilities">
@@ -182,6 +209,18 @@ export function Navbar() {
                           <Settings size={16} />
                           <span>{t('nav.settings')}</span>
                         </Link>
+
+                        <button
+                          type="button"
+                          className="nav-dropdown-item"
+                          role="menuitem"
+                          onClick={handleToggleLanguage}
+                        >
+                          <Globe size={16} />
+                          <span>
+                            {t('nav.language')}: {language === 'ne' ? 'English' : 'नेपाली'}
+                          </span>
+                        </button>
 
                         <button
                           type="button"
@@ -251,16 +290,16 @@ export function Navbar() {
                 ) : (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
                     <LogOut size={15} />
-                    <span>Sign Out</span>
+                    <span>{t('nav.signOut')}</span>
                   </button>
                 )
               ) : (
                 <>
                   <NavLink to="/login" className="btn btn-ghost btn-sm">
-                    Sign In
+                    {t('nav.signIn')}
                   </NavLink>
                   <NavLink to="/register" className="btn btn-primary btn-sm">
-                    Create Account
+                    {t('nav.createAccount')}
                   </NavLink>
                 </>
               )}

@@ -20,6 +20,7 @@ import {
 } from '../utils/aiMedicalValidation';
 import { withTimeout } from '../utils/firestoreHelpers';
 import { toMillisSafe } from '../utils/reminderEngine';
+import { dedupeCachedRequest } from '../utils/requestCache';
 import { apiService } from './apiService';
 import {
   buildLocalReportKey,
@@ -223,7 +224,20 @@ export async function downloadMedicalReport(report) {
  * 4. Sends document to the Express Gemini AI backend for OCR text extraction + structured summary.
  * 5. Saves extracted text + AI summary cleanly in Firestore + device cache (never uploads file to Firebase Storage!).
  */
-export async function uploadAndAnalyzeMedicalReport({
+export async function uploadAndAnalyzeMedicalReport(params) {
+  const { ownerId, file, title } = params || {};
+  const dedupeKey =
+    ownerId && file
+      ? `report-upload:${ownerId}:${file.name || ''}:${file.size || 0}:${file.lastModified || 0}:${String(title || '').trim()}`
+      : null;
+  return dedupeCachedRequest(
+    dedupeKey,
+    () => executeUploadAndAnalyzeMedicalReport(params),
+    { ttlMs: 0 }
+  );
+}
+
+async function executeUploadAndAnalyzeMedicalReport({
   ownerId,
   uploadedBy,
   file,
@@ -450,7 +464,19 @@ export async function uploadAndAnalyzeMedicalReport({
 /**
  * Retries Gemini OCR & summarization directly from the original file saved on the user's device.
  */
-export async function retryMedicalReportProcessing({ report, actorUid, idToken }) {
+export async function retryMedicalReportProcessing(params) {
+  const reportId = params?.report?.reportId;
+  if (!reportId || !params?.report?.storagePath) {
+    throw new Error('Invalid medical report reference.');
+  }
+  return dedupeCachedRequest(
+    `report-retry:${reportId}`,
+    () => executeRetryMedicalReportProcessing(params),
+    { ttlMs: 0 }
+  );
+}
+
+async function executeRetryMedicalReportProcessing({ report, actorUid, idToken }) {
   if (!report?.reportId || !report?.storagePath) {
     throw new Error('Invalid medical report reference.');
   }

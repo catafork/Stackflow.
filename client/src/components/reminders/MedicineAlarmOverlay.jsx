@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useReminders } from '../../hooks/useReminders';
 import {
@@ -16,7 +17,14 @@ import {
   showBrowserReminderNotification,
   subscribeToForegroundFcmMessages,
 } from '../../services/notificationService';
-import { playAlarmTone, triggerVibration } from '../../utils/alarmAudio';
+import {
+  playAlarmTone,
+  playAlarmVoice,
+  resolveAlarmVoice,
+  startAlarmVoiceRing,
+  stopAlarmVoiceRing,
+  triggerVibration,
+} from '../../utils/alarmAudio';
 import { formatTime12Hour } from '../../utils/medicineValidation';
 import {
   formatReminderClockTime,
@@ -32,6 +40,7 @@ import { AlertBanner } from '../common/AlertBanner';
  */
 export function MedicineAlarmOverlay() {
   const { firebaseUser, userProfile } = useAuth();
+  const { t, language, voiceAlarmEnabled, alarmVoice } = usePreferences();
   const navigate = useNavigate();
 
   const isEligible =
@@ -58,15 +67,20 @@ export function MedicineAlarmOverlay() {
 
   const [dismissedKeys, setDismissedKeys] = useState(() => new Set());
   const [mutedSession, setMutedSession] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [selectedSnooze, setSelectedSnooze] = useState(10);
   const [feedback, setFeedback] = useState('');
   const [actionError, setActionError] = useState('');
 
   const alertedKeysRef = useRef(new Set());
+  const selectedVoiceMeta = resolveAlarmVoice(alarmVoice);
 
   useEffect(() => {
     setSelectedSnooze(preferences.snoozeDurationMinutes || 10);
   }, [preferences.snoozeDurationMinutes]);
+
+  // Ensure voice alarm stops cleanly on unmount
+  useEffect(() => () => stopAlarmVoiceRing(), []);
 
   // Listen for foreground FCM messages when web push is active
   useEffect(() => {
@@ -74,9 +88,12 @@ export function MedicineAlarmOverlay() {
     let unsub = () => {};
     subscribeToForegroundFcmMessages((payload) => {
       if (preferences.soundEnabled && !mutedSession) {
-        playAlarmTone(preferences.soundTone, {
-          volume: (preferences.soundVolume ?? 80) / 100,
-        });
+        const vol = (preferences.soundVolume ?? 80) / 100;
+        if (voiceAlarmEnabled) {
+          playAlarmVoice(alarmVoice, { volume: vol }).catch(() => {});
+        } else {
+          playAlarmTone(preferences.soundTone, { volume: vol });
+        }
       }
       if (preferences.vibrationEnabled && !mutedSession) {
         triggerVibration();
@@ -95,17 +112,34 @@ export function MedicineAlarmOverlay() {
       })
       .catch(() => {});
     return () => unsub();
-  }, [isEligible, preferences.soundEnabled, preferences.soundTone, preferences.notificationsEnabled, mutedSession, navigate]);
+  }, [
+    isEligible,
+    preferences.soundEnabled,
+    preferences.soundTone,
+    preferences.soundVolume,
+    preferences.vibrationEnabled,
+    preferences.notificationsEnabled,
+    voiceAlarmEnabled,
+    alarmVoice,
+    mutedSession,
+    navigate,
+  ]);
 
   const activeAlarmReminders = allDueForAlarm.filter((rem) => {
     const key = `${rem.docId || rem.reminderId}_${rem.snoozeCount || 0}`;
     return !dismissedKeys.has(key);
   });
 
-  // Trigger chime, browser notification, AND in-app Notification Bell entry once per
-  // scheduled date/time (and again after snooze ends). Because each reminderId encodes
-  // the localDate + timeHHMM (e.g. SCH-1_2026-12-20_0800), after midnight (12:00 AM)
-  // the new day's fresh schedule automatically fires brand-new notifications at every set time!
+  // Stop ringing immediately if all alarms were cleared or muted
+  useEffect(() => {
+    if (!isEligible || activeAlarmReminders.length === 0 || mutedSession) {
+      stopAlarmVoiceRing();
+      setAutoplayBlocked(false);
+    }
+  }, [isEligible, activeAlarmReminders.length, mutedSession]);
+
+  // Trigger voice alarm (default Nepali-Female.wav), browser notification, AND in-app
+  // Notification Bell entry once per scheduled date/time (and again after snooze ends).
   useEffect(() => {
     if (!isEligible || activeAlarmReminders.length === 0) return;
 
@@ -149,9 +183,20 @@ export function MedicineAlarmOverlay() {
     }
 
     if (newlyTriggered && preferences.soundEnabled && !mutedSession) {
-      playAlarmTone(preferences.soundTone, {
-        volume: (preferences.soundVolume ?? 80) / 100,
-      });
+      const vol = (preferences.soundVolume ?? 80) / 100;
+      if (voiceAlarmEnabled) {
+        startAlarmVoiceRing(alarmVoice, {
+          volume: vol,
+          fallbackTone: preferences.soundTone,
+        })
+          .then((res) => {
+            if (res?.blocked) setAutoplayBlocked(true);
+            else setAutoplayBlocked(false);
+          })
+          .catch(() => {});
+      } else {
+        playAlarmTone(preferences.soundTone, { volume: vol });
+      }
     }
     if (newlyTriggered && preferences.vibrationEnabled && !mutedSession) {
       triggerVibration();
@@ -167,6 +212,8 @@ export function MedicineAlarmOverlay() {
     preferences.soundTone,
     preferences.soundVolume,
     preferences.vibrationEnabled,
+    voiceAlarmEnabled,
+    alarmVoice,
     mutedSession,
     navigate,
   ]);
@@ -176,6 +223,7 @@ export function MedicineAlarmOverlay() {
   }
 
   const handleConfirmTaken = async (rem) => {
+    stopAlarmVoiceRing();
     setActionError('');
     setFeedback('');
     try {
@@ -188,6 +236,7 @@ export function MedicineAlarmOverlay() {
   };
 
   const handleConfirmSkipped = async (rem) => {
+    stopAlarmVoiceRing();
     setActionError('');
     setFeedback('');
     try {
@@ -200,6 +249,7 @@ export function MedicineAlarmOverlay() {
   };
 
   const handleConfirmSnooze = async (rem) => {
+    stopAlarmVoiceRing();
     setActionError('');
     setFeedback('');
     try {
@@ -218,6 +268,7 @@ export function MedicineAlarmOverlay() {
   };
 
   const handleDismissOverlay = () => {
+    stopAlarmVoiceRing();
     setDismissedKeys((prev) => {
       const next = new Set(prev);
       for (const rem of activeAlarmReminders) {
@@ -225,6 +276,14 @@ export function MedicineAlarmOverlay() {
       }
       return next;
     });
+  };
+
+  const handleReplayVoice = () => {
+    setMutedSession(false);
+    setAutoplayBlocked(false);
+    playAlarmVoice(alarmVoice, {
+      volume: (preferences.soundVolume ?? 80) / 100,
+    }).catch(() => {});
   };
 
   return (
@@ -242,19 +301,40 @@ export function MedicineAlarmOverlay() {
             </span>
             <div>
               <h2 id="medicine-alarm-title" style={{ margin: 0, fontSize: '1.25rem' }}>
-                Medicine Reminder Due ({activeAlarmReminders.length})
+                {t('reminders.alarmDueTitle', { count: activeAlarmReminders.length })}
               </h2>
               <p className="text-muted text-sm" style={{ margin: '0.15rem 0 0' }}>
-                Please confirm each scheduled medicine below.
+                {t('reminders.alarmDueSubtitle')}
               </p>
             </div>
           </div>
 
           <div className="flex-row" style={{ gap: '0.35rem' }}>
+            {voiceAlarmEnabled && (
+              <button
+                type="button"
+                className={`btn btn-sm ${autoplayBlocked ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={handleReplayVoice}
+                title={
+                  language === 'ne'
+                    ? selectedVoiceMeta.nativeLabel
+                    : selectedVoiceMeta.label
+                }
+              >
+                <Volume2 size={15} />
+                <span>{t('voice.playVoice')}</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setMutedSession((m) => !m)}
+              onClick={() => {
+                setMutedSession((m) => {
+                  const next = !m;
+                  if (next) stopAlarmVoiceRing();
+                  return next;
+                });
+              }}
               aria-label={mutedSession ? 'Unmute alarm sound' : 'Mute alarm sound'}
             >
               {mutedSession ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -324,7 +404,7 @@ export function MedicineAlarmOverlay() {
                     onClick={() => handleConfirmTaken(rem)}
                   >
                     <CheckCircle2 size={18} />
-                    <span>{busy ? 'Saving...' : 'Taken'}</span>
+                    <span>{busy ? t('common.saving') : t('reminders.taken')}</span>
                   </button>
 
                   <button
@@ -334,7 +414,7 @@ export function MedicineAlarmOverlay() {
                     onClick={() => handleConfirmSkipped(rem)}
                   >
                     <SkipForward size={18} />
-                    <span>Skipped</span>
+                    <span>{t('reminders.skipped')}</span>
                   </button>
 
                   {canSnooze ? (
@@ -360,7 +440,7 @@ export function MedicineAlarmOverlay() {
                         onClick={() => handleConfirmSnooze(rem)}
                       >
                         <AlarmClock size={18} />
-                        <span>Snooze</span>
+                        <span>{t('reminders.snooze')}</span>
                       </button>
                     </div>
                   ) : (
@@ -376,7 +456,7 @@ export function MedicineAlarmOverlay() {
 
         <div className="flex-between mt-2" style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
           <span className="text-muted text-sm">
-            Closing this popup never marks a medicine as Taken.
+            {t('reminders.closingDisclaimer')}
           </span>
           <button
             type="button"
@@ -386,7 +466,7 @@ export function MedicineAlarmOverlay() {
               navigate('/reminders');
             }}
           >
-            Open Reminders Dashboard
+            {t('reminders.openDashboard')}
           </button>
         </div>
       </div>

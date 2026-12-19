@@ -190,13 +190,13 @@ export async function requestConnectionWithInviteCode({
   }
 
   const granteeName =
-    requesterProfile?.fullName || auth?.currentUser?.displayName || 'Medi Alarm User';
+    requesterProfile?.fullName || auth?.currentUser?.displayName || 'Medi Reminder User';
   const payload = {
     accessId,
     ownerId,
     patientId: ownerId,
     patientUserId: ownerId,
-    ownerName: invite.ownerName || invite.patientName || 'Medi Alarm User',
+    ownerName: invite.ownerName || invite.patientName || 'Medi Reminder User',
     ownerEmail: invite.ownerEmail || '',
     ownerPhoto: invite.ownerPhoto || '',
     ownerTag: invite.ownerTag || 'patient',
@@ -494,7 +494,7 @@ export async function revokeOrDeclineConnection(accessId, status = 'revoked', co
       message:
         nextStatus === 'declined'
           ? `${ownerName} declined your connection request.`
-          : `${ownerName} revoked your access to their Medi Alarm profile.`,
+          : `${ownerName} revoked your access to their Medi Reminder profile.`,
       category: 'connection',
       eventType: nextStatus === 'declined' ? 'connection_rejected' : 'connection_revoked',
       actionUrl: '/connections',
@@ -587,7 +587,7 @@ export async function upsertOwnerPermissionsForConnectedUser({
       accessId,
       ownerId: ownerUid,
       patientId: ownerUid,
-      ownerName: ownerProfile?.fullName || auth?.currentUser?.displayName || 'Medi Alarm User',
+      ownerName: ownerProfile?.fullName || auth?.currentUser?.displayName || 'Medi Reminder User',
       ownerEmail: ownerProfile?.email || auth?.currentUser?.email || '',
       ownerPhoto: ownerProfile?.profileImage || '',
       ownerTag: ownerProfile?.profileTag || ownerProfile?.role || 'patient',

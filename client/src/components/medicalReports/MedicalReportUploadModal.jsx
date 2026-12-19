@@ -14,6 +14,7 @@ export function MedicalReportUploadModal({
   onClose,
 }) {
   const fileInputRef = useRef(null);
+  const submitInFlightRef = useRef(false);
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [title, setTitle] = useState('');
@@ -68,6 +69,7 @@ export function MedicalReportUploadModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (busy || submitInFlightRef.current) return;
     setError('');
     const fileErr = validateMedicalReportFile(file);
     if (fileErr) {
@@ -79,6 +81,7 @@ export function MedicalReportUploadModal({
       return;
     }
 
+    submitInFlightRef.current = true;
     setBusy(true);
     setProgress(0);
     try {
@@ -95,6 +98,7 @@ export function MedicalReportUploadModal({
     } catch (err) {
       setError(err.message || 'Unable to upload medical report.');
     } finally {
+      submitInFlightRef.current = false;
       setBusy(false);
     }
   };

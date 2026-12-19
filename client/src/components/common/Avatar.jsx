@@ -1,5 +1,5 @@
 /**
- * Reusable accessible user/contact avatar using Medi Alarm's existing `.avatar` design classes.
+ * Reusable accessible user/contact avatar using Medi Reminder's existing `.avatar` design classes.
  */
 export function Avatar({ name = 'U', src = '', size = 'md' }) {
   const initials = String(name || 'U')

@@ -10,14 +10,17 @@ import {
   Package,
   PhoneCall,
   PlusCircle,
+  Search,
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
+import { useDebouncedValue } from '../../hooks/useDebounce';
 import { useMedicineDeletionRequests } from '../../hooks/useMedicineDeletionRequests';
 import { useReminders } from '../../hooks/useReminders';
+import { formatLocalizedDate } from '../../i18n/translations';
 import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { formatTime12Hour } from '../../utils/medicineValidation';
 
@@ -41,11 +44,13 @@ function getInitials(name = 'U') {
 
 export function UnifiedDashboard() {
   const { firebaseUser, userProfile } = useAuth();
-  const { t } = usePreferences();
+  const { t, language } = usePreferences();
   const { pendingIncoming, activeIncoming, activeOutgoing } = useConnections();
   const { pendingIncoming: pendingDeleteConfirmations } = useMedicineDeletionRequests();
 
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
+  const [dashboardSearch, setDashboardSearch] = useState('');
+  const debouncedDashboardSearch = useDebouncedValue(dashboardSearch, 300);
 
   // Mutual connected family members whose schedule/reminders can be viewed on Home
   const viewableFamily = useMemo(
@@ -94,11 +99,7 @@ export function UnifiedDashboard() {
 
   const viewedFirstName = displayFullName.trim().split(/\s+/)[0];
 
-  const todayFormatted = new Date().toLocaleDateString(undefined, {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-  });
+  const todayFormatted = formatLocalizedDate(new Date(), language);
 
   const totalToday = todayReminders.stats.total;
   const takenToday = todayReminders.stats.taken;
@@ -117,12 +118,32 @@ export function UnifiedDashboard() {
     [todayReminders]
   );
 
+  const filteredTodayList = useMemo(() => {
+    const q = debouncedDashboardSearch.trim().toLowerCase();
+    if (!q) return orderedTodayList;
+    return orderedTodayList.filter((rem) => {
+      const med = medicineMap[rem.medicineId];
+      const hay = [
+        med?.medicineName,
+        med?.genericName,
+        med?.strength,
+        med?.dosageInstructions,
+        rem.scheduledTime,
+        rem.effectiveStatus || rem.status,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [orderedTodayList, debouncedDashboardSearch, medicineMap]);
+
   const renderStatusPill = (status) => {
     if (status === 'taken') {
       return (
         <span className="pill-soft-green">
           <CheckCircle2 size={12} />
-          <span>Taken</span>
+          <span>{t('home.taken')}</span>
         </span>
       );
     }
@@ -130,7 +151,7 @@ export function UnifiedDashboard() {
       return (
         <span className="pill-soft-yellow">
           <Clock size={12} />
-          <span>Due Now</span>
+          <span>{t('home.dueNow')}</span>
         </span>
       );
     }
@@ -138,7 +159,7 @@ export function UnifiedDashboard() {
       return (
         <span className="pill-soft-red">
           <Clock size={12} />
-          <span>Missed</span>
+          <span>{t('home.missed')}</span>
         </span>
       );
     }
@@ -146,14 +167,14 @@ export function UnifiedDashboard() {
       return (
         <span className="pill-soft-yellow">
           <Clock size={12} />
-          <span>Skipped</span>
+          <span>{t('home.skipped')}</span>
         </span>
       );
     }
     return (
       <span className="pill-soft-yellow">
         <Clock size={12} />
-        <span>Upcoming</span>
+        <span>{t('home.upcoming')}</span>
       </span>
     );
   };
@@ -178,12 +199,9 @@ export function UnifiedDashboard() {
         <div className="mb-2">
           <AlertBanner type="warning">
             <div className="flex-between" style={{ width: '100%' }}>
-              <span>
-                <strong>{pendingIncoming.length}</strong> family connection request
-                {pendingIncoming.length > 1 ? 's' : ''} awaiting your approval.
-              </span>
+              <span>{t('home.pendingRequests', { count: pendingIncoming.length })}</span>
               <Link to="/connections" className="btn btn-primary btn-sm">
-                Review
+                {t('home.reviewRequests')}
               </Link>
             </div>
           </AlertBanner>
@@ -214,7 +232,7 @@ export function UnifiedDashboard() {
 
             <div>
               <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary)' }}>
-                {isViewingSelf ? 'Viewing My Schedule' : 'Viewing Family Schedule'}
+                {isViewingSelf ? t('home.viewingMySchedule') : t('home.viewingFamilySchedule')}
               </div>
               <div style={{ fontSize: '1.08rem', fontWeight: 800 }}>{displayFullName}</div>
             </div>
@@ -230,7 +248,11 @@ export function UnifiedDashboard() {
             }
             style={{ fontWeight: 700, fontSize: '0.92rem' }}
           >
-            {isViewingSelf ? 'Reminders' : activeMember?.outgoingConn ? 'Workspace' : 'Medicines'}
+            {isViewingSelf
+              ? t('nav.reminders')
+              : activeMember?.outgoingConn
+                ? t('messages.careWorkspace')
+                : t('nav.medicines')}
           </Link>
         </div>
 
@@ -241,7 +263,7 @@ export function UnifiedDashboard() {
             onClick={() => setSelectedOwnerId('self')}
           >
             {isViewingSelf && <Check size={14} color="var(--primary)" />}
-            <span>Myself</span>
+            <span>{t('home.myself')}</span>
           </button>
 
           {viewableFamily.map((member) => {
@@ -267,10 +289,10 @@ export function UnifiedDashboard() {
         <div className="flex-between">
           <div>
             <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
-              {viewedFirstName}&apos;s Daily Progress
+              {t('home.dailyProgressTitle', { name: viewedFirstName })}
             </h2>
             <p className="text-muted text-sm" style={{ margin: '0.2rem 0 0' }}>
-              {takenToday} of {totalToday} reminder{totalToday === 1 ? '' : 's'} completed
+              {t('home.remindersCompleted', { taken: takenToday, total: totalToday })}
             </p>
           </div>
           <span className="progress-pct-pill">{progressPct}%</span>
@@ -291,25 +313,25 @@ export function UnifiedDashboard() {
             <div className="progress-metric-num" style={{ color: '#15803d' }}>
               {takenToday}
             </div>
-            <div className="progress-metric-lbl">Taken</div>
+            <div className="progress-metric-lbl">{t('home.taken')}</div>
           </div>
           <div>
             <div className="progress-metric-num" style={{ color: '#d97706' }}>
               {upcomingToday}
             </div>
-            <div className="progress-metric-lbl">Upcoming</div>
+            <div className="progress-metric-lbl">{t('home.upcoming')}</div>
           </div>
           <div>
             <div className="progress-metric-num" style={{ color: '#7c3aed' }}>
               {unconfirmedToday}
             </div>
-            <div className="progress-metric-lbl">Unconfirmed</div>
+            <div className="progress-metric-lbl">{t('home.unconfirmed')}</div>
           </div>
           <div>
             <div className="progress-metric-num" style={{ color: '#dc2626' }}>
               {missedToday}
             </div>
-            <div className="progress-metric-lbl">Missed</div>
+            <div className="progress-metric-lbl">{t('home.missed')}</div>
           </div>
         </div>
       </section>
@@ -354,23 +376,50 @@ export function UnifiedDashboard() {
           </Link>
         </div>
 
+        {(orderedTodayList.length >= 3 || dashboardSearch) && (
+          <div className="search-input-wrap mb-2">
+            <Search size={16} className="search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="input"
+              placeholder={t('home.searchToday')}
+              value={dashboardSearch}
+              onChange={(e) => setDashboardSearch(e.target.value)}
+              aria-label={t('home.searchToday')}
+            />
+          </div>
+        )}
+
         {remindersLoading ? (
-          <div className="card text-muted text-sm">Loading today&apos;s schedule...</div>
+          <div className="card text-muted text-sm">{t('home.loadingSchedule')}</div>
         ) : orderedTodayList.length === 0 ? (
           <div className="empty-state">
             <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
-              No medicines scheduled for today
+              {t('home.noScheduledToday')}
             </div>
             <p className="text-muted text-sm" style={{ margin: '0 0 0.85rem' }}>
-              Add a medicine with daily times to start receiving automatic reminders.
+              {t('home.noScheduledDesc')}
             </p>
             <Link to="/medicines/new" className="btn btn-primary btn-sm">
-              Add Medicine
+              {t('home.addMedicine')}
             </Link>
+          </div>
+        ) : filteredTodayList.length === 0 ? (
+          <div className="empty-state">
+            <p className="text-muted text-sm" style={{ margin: '0 0 0.65rem' }}>
+              {t('home.noSearchMatch', { query: dashboardSearch })}
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setDashboardSearch('')}
+            >
+              {t('home.clearSearch')}
+            </button>
           </div>
         ) : (
           <div className="form-stack" style={{ gap: '0.7rem' }}>
-            {orderedTodayList.slice(0, 8).map((rem) => {
+            {filteredTodayList.slice(0, 8).map((rem) => {
               const med = medicineMap[rem.medicineId] || null;
               const { time, period } = split12HourTime(rem.scheduledTime || '08:00');
               const subtitleParts = [
@@ -401,7 +450,7 @@ export function UnifiedDashboard() {
                       {renderStatusPill(rem.effectiveStatus || rem.status)}
                       <span className="pill-soft-teal">
                         <Cloud size={12} />
-                        <span>Synced</span>
+                        <span>{t('home.synced')}</span>
                       </span>
                     </div>
                   </div>
