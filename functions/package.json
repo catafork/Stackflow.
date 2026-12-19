@@ -1,0 +1,19 @@
+{
+  "name": "medi-alarm-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Firebase Cloud Functions & Cloud Scheduler jobs for Medi Alarm reminders and FCM delivery",
+  "main": "index.js",
+  "type": "module",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.2.0"
+  }
+}

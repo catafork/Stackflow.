@@ -1,0 +1,120 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function isValidMedicineAiImage() {
+      return request.resource != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png)');
+    }
+
+    function isValidMedicalReportFile() {
+      return request.resource != null
+        && request.resource.size < 15 * 1024 * 1024
+        && (
+          request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('image/(jpeg|jpg|png)')
+        );
+    }
+
+    function accessPath(ownerId, granteeId) {
+      return /databases/(default)/documents/patientAccess/$(ownerId + '_' + granteeId);
+    }
+
+    function hasActiveConnection(ownerId) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return isSignedIn()
+        && firestore.exists(path)
+        && firestore.get(path).data.get('accessStatus', '') == 'active';
+    }
+
+    function hasStoragePermission(ownerId, permKey) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return hasActiveConnection(ownerId)
+        && firestore.get(path).data.get('permissions', {}).get(permKey, false) == true;
+    }
+
+    function hasEditProfilePermission(ownerId) {
+      return hasStoragePermission(ownerId, 'editProfile');
+    }
+
+    // User profile pictures (owner uploads; owner or connected users can view)
+    match /profilePictures/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || hasActiveConnection(userId));
+
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && isValidImageUpload();
+
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Care profile pictures (owner or connected user with explicit editProfile permission)
+    match /patientPictures/{ownerId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == ownerId || hasActiveConnection(ownerId));
+
+      allow create, update: if isSignedIn()
+        && (request.auth.uid == ownerId || hasEditProfilePermission(ownerId))
+        && isValidImageUpload();
+
+      allow delete: if isSignedIn()
+        && (request.auth.uid == ownerId || hasEditProfilePermission(ownerId));
+    }
+
+    // Private medical reports & prescriptions (PDF/JPG/JPEG/PNG up to 15 MB)
+    // Strictly owner or explicitly authorized connected users — NEVER publicly readable.
+    // Viewing (`viewMedicalReports`) and uploading (`uploadMedicalReports`) are separate scopes.
+    match /medicalReports/{ownerId}/{reportId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'viewMedicalReports')
+        || hasStoragePermission(ownerId, 'uploadMedicalReports')
+      );
+
+      allow create, update: if isSignedIn()
+        && (
+          request.auth.uid == ownerId
+          || hasStoragePermission(ownerId, 'uploadMedicalReports')
+        )
+        && isValidMedicalReportFile();
+
+      // Strictly owner-only deletion of private medical files
+      allow delete: if isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // Uploaded medicine package / prescription images for AI Automatic Medicine Entry
+    match /medicineAiImages/{ownerId}/{extractionId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'editMedicines')
+      );
+
+      allow create, update: if isSignedIn()
+        && (
+          request.auth.uid == ownerId
+          || hasStoragePermission(ownerId, 'editMedicines')
+        )
+        && isValidMedicineAiImage();
+
+      allow delete: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'editMedicines')
+      );
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

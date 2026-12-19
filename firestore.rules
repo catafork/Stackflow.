@@ -2,162 +2,1426 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // =========================================================================
+    // Core Identity & User-Controlled Access Helpers
+    // Profile tags (Patient / Family Member / Pharmacist) are display labels
+    // ONLY and NEVER grant or restrict access.
+    // =========================================================================
 
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function currentUid() {
-      return request.auth.uid;
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
     }
 
     function userExists(uid) {
       return exists(/databases/$(database)/documents/users/$(uid));
     }
 
-    function userData(uid) {
+    function getUser(uid) {
       return get(/databases/$(database)/documents/users/$(uid)).data;
     }
 
-    function hasRole(uid, role) {
-      return userExists(uid) && userData(uid).role == role;
+    function isEmailVerified() {
+      return isSignedIn() && (
+        ('email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
+        (userExists(request.auth.uid) && getUser(request.auth.uid).get('emailVerified', false) == true)
+      );
     }
 
-    function connectionDocId(patientId, requesterId) {
-      return patientId + '_' + requesterId;
+    function isNotSuspended() {
+      return !userExists(request.auth.uid)
+        || getUser(request.auth.uid).get('accountStatus', 'active') != 'suspended';
     }
 
-    function connectionExists(patientId, requesterId) {
-      return exists(/databases/$(database)/documents/connections/$(connectionDocId(patientId, requesterId)));
+    function isActiveUser() {
+      return isEmailVerified() && isNotSuspended();
     }
 
-    function connectionStatus(patientId, requesterId) {
-      return get(/databases/$(database)/documents/connections/$(connectionDocId(patientId, requesterId))).data.status;
+    function isAdmin() {
+      return isSignedIn()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == 'admin';
     }
 
-    function hasAcceptedConnection(patientId, requesterId) {
-      return connectionExists(patientId, requesterId)
-        && connectionStatus(patientId, requesterId) == 'accepted';
+    function accessPath(ownerId, granteeId) {
+      return /databases/$(database)/documents/patientAccess/$(ownerId + '_' + granteeId);
     }
 
-    function hasPendingOrAcceptedConnection(patientId, requesterId) {
-      return connectionExists(patientId, requesterId)
-        && connectionStatus(patientId, requesterId) in ['pending', 'accepted'];
+    function hasActiveConnection(ownerId) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return isActiveUser()
+        && ownerId is string
+        && exists(path)
+        && get(path).data.get('accessStatus', '') == 'active';
     }
 
-    match /users/{uid} {
-      allow get: if isSignedIn() && (
-        uid == currentUid()
-        || hasPendingOrAcceptedConnection(currentUid(), uid)
-        || hasAcceptedConnection(uid, currentUid())
+    function hasPermission(ownerId, permissionKey) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return hasActiveConnection(ownerId)
+        && get(path).data.get('permissions', {}).get(permissionKey, false) == true;
+    }
+
+    function isValidProfileTag(tag) {
+      return tag in ['patient', 'family_member', 'pharmacist'];
+    }
+
+    function isValidUserCreation(userId) {
+      let data = request.resource.data;
+      return data.userId == userId
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 5
+        && data.accountStatus == 'active'
+        && isValidProfileTag(data.get('profileTag', data.get('role', 'patient')))
+        && isValidProfileTag(data.get('role', data.get('profileTag', 'patient')));
+    }
+
+    function isValidUserUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let data = request.resource.data;
+      return !changed.hasAny(['userId', 'accountStatus', 'createdAt'])
+        && isValidProfileTag(data.get('profileTag', data.get('role', 'patient')))
+        && isValidProfileTag(data.get('role', data.get('profileTag', 'patient')));
+    }
+
+    function allPermissionsFalse(perms) {
+      return perms is map
+        && perms.get('viewBasicInfo', false) == false
+        && perms.get('viewEmergencyContact', false) == false
+        && perms.get('viewMedicines', false) == false
+        && perms.get('viewMedicineSchedules', false) == false
+        && perms.get('viewReminderStatuses', false) == false
+        && perms.get('viewReminderHistory', false) == false
+        && perms.get('viewAdherenceStats', false) == false
+        && perms.get('viewPrescriptions', false) == false
+        && perms.get('viewRefillInfo', false) == false
+        && perms.get('receiveCareUpdates', false) == false
+        && perms.get('sendMessages', false) == false
+        && perms.get('editMedicines', false) == false
+        && perms.get('managePrescriptions', false) == false
+        && perms.get('editProfile', false) == false
+        && perms.get('recordReminders', false) == false
+        && perms.get('manageRefills', false) == false
+        && perms.get('exportReports', false) == false;
+    }
+
+    function hasAnyConnectionRecordBetween(uidA, uidB) {
+      return exists(accessPath(uidA, uidB)) || exists(accessPath(uidB, uidA));
+    }
+
+    function hasActiveConnectionBetween(uidA, uidB) {
+      let pathAB = accessPath(uidA, uidB);
+      let pathBA = accessPath(uidB, uidA);
+      return isActiveUser()
+        && uidA is string
+        && uidB is string
+        && uidA != uidB
+        && (
+          (exists(pathAB) && get(pathAB).data.get('accessStatus', '') == 'active')
+          || (exists(pathBA) && get(pathBA).data.get('accessStatus', '') == 'active')
+        );
+    }
+
+    function hasMessagingPermissionBetween(uidA, uidB) {
+      let pathAB = accessPath(uidA, uidB);
+      let pathBA = accessPath(uidB, uidA);
+      return isActiveUser()
+        && uidA is string
+        && uidB is string
+        && uidA != uidB
+        && (
+          (exists(pathAB)
+            && get(pathAB).data.get('accessStatus', '') == 'active'
+            && get(pathAB).data.get('permissions', {}).get('sendMessages', false) == true)
+          || (exists(pathBA)
+            && get(pathBA).data.get('accessStatus', '') == 'active'
+            && get(pathBA).data.get('permissions', {}).get('sendMessages', false) == true)
+        );
+    }
+
+    function conversationParts(conversationId) {
+      return conversationId.split('__');
+    }
+
+    function isValidConversationId(conversationId) {
+      let parts = conversationParts(conversationId);
+      return parts.size() == 2
+        && parts[0].size() >= 2
+        && parts[1].size() >= 2
+        && parts[0] < parts[1];
+    }
+
+    function isConversationParticipantById(conversationId) {
+      let parts = conversationParts(conversationId);
+      return isValidConversationId(conversationId)
+        && (request.auth.uid == parts[0] || request.auth.uid == parts[1]);
+    }
+
+    function hasMessagingAccessByConversationId(conversationId) {
+      let parts = conversationParts(conversationId);
+      return isConversationParticipantById(conversationId)
+        && hasMessagingPermissionBetween(parts[0], parts[1]);
+    }
+
+    function isValidReminderDocument(reminderId) {
+      let data = request.resource.data;
+      return data.reminderId is string
+        && data.reminderId == reminderId
+        && data.userId is string
+        && data.userId.size() >= 4
+        && data.medicineId is string
+        && data.medicineId.size() >= 4
+        && data.scheduleId is string
+        && data.scheduleId.size() >= 4
+        && data.localDate is string
+        && data.scheduledTime is string
+        && data.scheduledAt is timestamp
+        && data.timezone is string
+        && data.status in ['upcoming', 'due', 'snoozed', 'taken', 'skipped', 'missed'];
+    }
+
+    function isValidReminderPreferences(userId) {
+      let data = request.resource.data;
+      return data.userId == userId
+        && data.notificationsEnabled is bool
+        && data.soundEnabled is bool
+        && data.snoozeDurationMinutes is int
+        && data.snoozeDurationMinutes >= 1
+        && data.snoozeDurationMinutes <= 60
+        && data.maxSnoozeAttempts is int
+        && data.maxSnoozeAttempts >= 0
+        && data.maxSnoozeAttempts <= 10
+        && data.missedWindowMinutes is int
+        && data.missedWindowMinutes >= 5
+        && data.missedWindowMinutes <= 360
+        && data.timezone is string;
+    }
+
+    function isValidMedicineDocument(medicineId) {
+      let data = request.resource.data;
+      return data.medicineId is string
+        && data.medicineId == medicineId
+        && data.patientId is string
+        && data.patientId.size() >= 4
+        && data.medicineName is string
+        && data.medicineName.size() >= 2
+        && data.medicineName.size() <= 140
+        && data.strength is string
+        && data.strength.size() >= 1
+        && data.dosageInstructions is string
+        && data.dosageInstructions.size() >= 2
+        && data.administrationRoute is string
+        && data.frequency is string
+        && data.startDate is string
+        && data.status in ['active', 'completed', 'discontinued'];
+    }
+
+    function isValidScheduleDocument(scheduleId) {
+      let data = request.resource.data;
+      return data.scheduleId is string
+        && data.scheduleId == scheduleId
+        && data.medicineId is string
+        && data.patientId is string
+        && data.frequency is string
+        && data.scheduledTimes is list
+        && data.scheduledTimes.size() >= 1
+        && data.scheduledTimes.size() <= 12
+        && data.startDate is string
+        && data.timezone is string
+        && data.status in ['active', 'paused', 'completed', 'discontinued'];
+    }
+
+    // =========================================================================
+    // 1. users/{userId}
+    // Every user owns their account and can freely change their editable tag.
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId)
+        || isAdmin()
+        || hasActiveConnection(userId);
+
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) && isValidUserCreation(userId);
+
+      allow update: if isAdmin()
+        || (isOwner(userId) && isValidUserUpdate());
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 2. careInvites/{inviteCode}
+    // ANY verified active user can generate an invite code and share it.
+    // =========================================================================
+    match /careInvites/{inviteCode} {
+      allow get: if isActiveUser();
+      allow list: if isActiveUser() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.patientId == request.auth.uid
       );
 
-      allow list: if false;
+      allow create: if isActiveUser()
+        && request.resource.data.active == true
+        && (
+          request.resource.data.get('ownerId', '') == request.auth.uid ||
+          request.resource.data.get('patientId', '') == request.auth.uid
+        );
 
-      allow create: if isSignedIn()
-        && uid == currentUid()
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'role', 'createdAt'])
-        && request.resource.data.uid == currentUid()
-        && request.resource.data.name is string
-        && request.resource.data.name.size() >= 2
-        && request.resource.data.name.size() <= 80
-        && request.resource.data.role in ['patient', 'family']
-        && request.resource.data.createdAt == request.time;
+      allow update: if isActiveUser() && (
+        resource.data.get('ownerId', '') == request.auth.uid
+        || resource.data.get('patientId', '') == request.auth.uid
+        || (
+          // Allow a verified requester to increment usesCount by +1 when redeeming an active invite
+          resource.data.get('active', false) == true
+          && request.resource.data.get('ownerId', '') == resource.data.get('ownerId', '')
+          && request.resource.data.get('patientId', '') == resource.data.get('patientId', '')
+          && request.resource.data.get('inviteCode', '') == resource.data.get('inviteCode', '')
+          && request.resource.data.get('expiresAt', null) == resource.data.get('expiresAt', null)
+          && request.resource.data.get('maxUses', 0) == resource.data.get('maxUses', 0)
+          && request.resource.data.get('usesCount', 0) == resource.data.get('usesCount', 0) + 1
+          && (
+            resource.data.get('maxUses', 0) == 0
+            || resource.data.get('usesCount', 0) < resource.data.get('maxUses', 0)
+          )
+        )
+      );
+
+      allow delete: if isActiveUser() && (
+        resource.data.get('ownerId', '') == request.auth.uid ||
+        resource.data.get('patientId', '') == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // 3. patientAccess/{accessId}  (id == ownerId + '_' + granteeId)
+    // Source of truth for user-to-user connections and granular permissions.
+    // =========================================================================
+    match /patientAccess/{accessId} {
+      allow get: if isSignedIn() && (
+        isAdmin()
+        || (resource == null && (
+          accessId.split('_')[0] == request.auth.uid
+          || (accessId.split('_').size() > 1 && accessId.split('_')[1] == request.auth.uid)
+        ))
+        || (resource != null && (
+          resource.data.get('ownerId', '') == request.auth.uid
+          || resource.data.get('patientId', '') == request.auth.uid
+          || resource.data.get('granteeId', '') == request.auth.uid
+          || resource.data.get('familyMemberId', '') == request.auth.uid
+        ))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.patientId == request.auth.uid
+        || resource.data.granteeId == request.auth.uid
+        || resource.data.familyMemberId == request.auth.uid
+      );
+
+      // Connection request by another user (MUST start pending with ALL permissions false),
+      // OR direct grant created by the data owner themselves.
+      allow create: if isActiveUser()
+        && request.resource.data.ownerId is string
+        && request.resource.data.granteeId is string
+        && request.resource.data.ownerId != request.resource.data.granteeId
+        && accessId == (request.resource.data.ownerId + '_' + request.resource.data.granteeId)
+        && request.resource.data.permissions is map
+        && (
+          (request.resource.data.granteeId == request.auth.uid
+            && request.resource.data.accessStatus == 'pending'
+            && allPermissionsFalse(request.resource.data.permissions))
+          || (request.resource.data.ownerId == request.auth.uid
+            && request.resource.data.accessStatus in ['active', 'pending', 'declined', 'revoked'])
+          || isAdmin()
+        );
+
+      // ONLY the data owner can approve, decline, revoke, or modify granted permissions.
+      // The connected user can cancel their own pending request, revoke/leave an active connection,
+      // or re-request after a previous decline/revoke/cancel/expiration with all permissions false.
+      allow update: if isActiveUser()
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.granteeId == resource.data.granteeId
+        && (
+          isAdmin()
+          || (resource.data.ownerId == request.auth.uid
+            && request.resource.data.accessStatus in ['active', 'pending', 'declined', 'revoked', 'cancelled', 'expired']
+            && request.resource.data.permissions is map)
+          || (resource.data.granteeId == request.auth.uid
+            && request.resource.data.accessStatus in ['revoked', 'cancelled']
+            && request.resource.data.permissions == resource.data.permissions)
+          || (resource.data.granteeId == request.auth.uid
+            && resource.data.accessStatus in ['declined', 'revoked', 'cancelled', 'expired']
+            && request.resource.data.accessStatus == 'pending'
+            && allPermissionsFalse(request.resource.data.permissions))
+        );
+
+      allow delete: if isActiveUser() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.granteeId == request.auth.uid
+      );
+    }
+
+    // Legacy careConnections collection kept safely scoped to participants
+    match /careConnections/{connectionId} {
+      allow read: if isSignedIn() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.familyId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isActiveUser()
+        && request.resource.data.familyId == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isActiveUser() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.familyId == request.auth.uid ||
+        isAdmin()
+      );
+      allow delete: if isActiveUser() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.familyId == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 4. patients/{ownerId}  (User's personal care profile)
+    // Checked strictly by ownership or user-granted permissions.
+    // =========================================================================
+    match /patients/{ownerId} {
+      allow get: if isAdmin()
+        || isOwner(ownerId)
+        || (isActiveUser() && resource != null && resource.data.get('userId', '') == request.auth.uid)
+        || hasActiveConnection(ownerId);
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid);
+
+      allow create: if isActiveUser()
+        && ownerId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2;
+
+      allow update: if isAdmin()
+        || isOwner(ownerId)
+        || (isActiveUser() && resource.data.get('userId', '') == request.auth.uid)
+        || hasPermission(ownerId, 'editProfile');
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 5. medicines/{medicineId}
+    // Owned by patientId (user UID). Access controlled ONLY by ownership or
+    // explicit permissions granted in patientAccess/{patientId}_{uid}.
+    // =========================================================================
+    match /medicines/{medicineId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.patientId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.patientId, 'viewMedicines')
+          || hasPermission(resource.data.patientId, 'viewMedicineSchedules')
+          || hasPermission(resource.data.patientId, 'viewReminderStatuses')
+          || hasPermission(resource.data.patientId, 'viewReminderHistory')
+          || hasPermission(resource.data.patientId, 'viewAdherenceStats')
+          || hasPermission(resource.data.patientId, 'viewPrescriptions')
+          || hasPermission(resource.data.patientId, 'viewRefillInfo')
+          || hasPermission(resource.data.patientId, 'editMedicines')
+          || hasPermission(resource.data.patientId, 'recordReminders')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid)
+        || hasPermission(resource.data.patientId, 'viewMedicines')
+        || hasPermission(resource.data.patientId, 'viewMedicineSchedules')
+        || hasPermission(resource.data.patientId, 'viewReminderStatuses')
+        || hasPermission(resource.data.patientId, 'viewReminderHistory')
+        || hasPermission(resource.data.patientId, 'viewAdherenceStats')
+        || hasPermission(resource.data.patientId, 'viewPrescriptions')
+        || hasPermission(resource.data.patientId, 'viewRefillInfo')
+        || hasPermission(resource.data.patientId, 'editMedicines')
+        || hasPermission(resource.data.patientId, 'recordReminders');
+
+      allow create: if isValidMedicineDocument(medicineId) && (
+        isAdmin()
+        || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
+        || (hasPermission(request.resource.data.patientId, 'editMedicines')
+          && (
+            request.resource.data.get('prescriptionId', '') == ''
+            || hasPermission(request.resource.data.patientId, 'managePrescriptions')
+          ))
+      );
+
+      allow update: if isValidMedicineDocument(medicineId)
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (isActiveUser() && resource.data.patientId == request.auth.uid)
+          || (hasPermission(resource.data.patientId, 'editMedicines')
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'prescriptionId',
+                'prescribingInformation'
+              ])
+              || hasPermission(resource.data.patientId, 'managePrescriptions')
+            ))
+        );
+
+      // STRICT OWNER-ONLY DELETION: Connected family members can NEVER directly delete
+      // another person's medicine — they must submit a medicineDeletionRequest for owner confirmation.
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 6. medicineSchedules/{scheduleId}
+    // =========================================================================
+    match /medicineSchedules/{scheduleId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.patientId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.patientId, 'viewMedicineSchedules')
+          || hasPermission(resource.data.patientId, 'viewMedicines')
+          || hasPermission(resource.data.patientId, 'viewReminderStatuses')
+          || hasPermission(resource.data.patientId, 'editMedicines')
+          || hasPermission(resource.data.patientId, 'recordReminders')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid)
+        || hasPermission(resource.data.patientId, 'viewMedicineSchedules')
+        || hasPermission(resource.data.patientId, 'viewMedicines')
+        || hasPermission(resource.data.patientId, 'viewReminderStatuses')
+        || hasPermission(resource.data.patientId, 'editMedicines')
+        || hasPermission(resource.data.patientId, 'recordReminders');
+
+      allow create: if isValidScheduleDocument(scheduleId)
+        && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
+          || hasPermission(request.resource.data.patientId, 'editMedicines')
+        );
+
+      allow update: if isValidScheduleDocument(scheduleId)
+        && request.resource.data.medicineId == resource.data.medicineId
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (isActiveUser() && resource.data.patientId == request.auth.uid)
+          || hasPermission(resource.data.patientId, 'editMedicines')
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 7. medicineAuditLogs/{logId}  (Immutable History)
+    // =========================================================================
+    match /medicineAuditLogs/{logId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.patientId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.patientId, 'viewReminderHistory')
+          || hasPermission(resource.data.patientId, 'viewMedicines')
+          || hasPermission(resource.data.patientId, 'editMedicines')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.patientId == request.auth.uid)
+        || hasPermission(resource.data.patientId, 'viewReminderHistory')
+        || hasPermission(resource.data.patientId, 'viewMedicines')
+        || hasPermission(resource.data.patientId, 'editMedicines');
+
+      allow create: if request.resource.data.logId == logId
+        && request.resource.data.medicineId is string
+        && request.resource.data.patientId is string
+        && request.resource.data.actionType in [
+          'medicine_created',
+          'medicine_updated',
+          'schedule_created',
+          'schedule_updated',
+          'schedule_paused',
+          'schedule_discontinued',
+          'medicine_completed',
+          'medicine_discontinued',
+          'medicine_deleted',
+          'medicine_deletion_requested',
+          'medicine_deletion_approved',
+          'medicine_deletion_rejected'
+        ]
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
+          || hasPermission(request.resource.data.patientId, 'editMedicines')
+        );
+
+      // Immutable audit trail: cannot be edited or deleted.
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 8. medicineReminders/{reminderId}
+    // Owned by userId. Connected users can view ONLY with viewMedicines,
+    // viewReminderHistory, or recordReminders; acting on another user's behalf
+    // (Taken / Skipped / Snooze) requires the explicit `recordReminders` permission.
+    // =========================================================================
+    match /medicineReminders/{reminderId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.userId, 'viewReminderStatuses')
+          || hasPermission(resource.data.userId, 'viewReminderHistory')
+          || hasPermission(resource.data.userId, 'viewAdherenceStats')
+          || hasPermission(resource.data.userId, 'viewMedicines')
+          || hasPermission(resource.data.userId, 'recordReminders')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewReminderStatuses')
+        || hasPermission(resource.data.userId, 'viewReminderHistory')
+        || hasPermission(resource.data.userId, 'viewAdherenceStats')
+        || hasPermission(resource.data.userId, 'viewMedicines')
+        || hasPermission(resource.data.userId, 'recordReminders');
+
+      // Reminder generation (idempotent from existing schedule/medicine) allowed for
+      // owner, connected user with editMedicines (when updating schedules), or admin.
+      // New reminders cannot be pre-created as already 'taken' or 'skipped'.
+      allow create: if isValidReminderDocument(reminderId)
+        && request.resource.data.status in ['upcoming', 'due', 'missed']
+        && request.resource.data.get('takenAt', null) == null
+        && request.resource.data.get('skippedAt', null) == null
+        && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
+        && exists(/databases/$(database)/documents/medicineSchedules/$(request.resource.data.scheduleId))
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.userId == request.auth.uid)
+          || hasPermission(request.resource.data.userId, 'editMedicines')
+        );
+
+      // Status transitions (Taken, Skipped, Snooze, Due, Missed):
+      // - Immutable ownership & schedule identity (userId, medicineId, scheduleId, scheduledAt, createdAt).
+      // - Terminal states ('taken', 'skipped') cannot be overwritten (prevents duplicate confirmations).
+      // - When marking Taken/Skipped, confirmedBy MUST equal request.auth.uid.
+      // - Non-owners MUST have explicit `recordReminders` permission to confirm/snooze.
+      allow update: if isValidReminderDocument(reminderId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.medicineId == resource.data.medicineId
+        && request.resource.data.scheduleId == resource.data.scheduleId
+        && request.resource.data.scheduledAt == resource.data.scheduledAt
+        && request.resource.data.createdAt == resource.data.createdAt
+        && !(resource.data.status in ['taken', 'skipped'])
+        && (
+          !(request.resource.data.status in ['taken', 'skipped'])
+          || request.resource.data.confirmedBy == request.auth.uid
+        )
+        && (
+          isAdmin()
+          || (isActiveUser() && resource.data.userId == request.auth.uid)
+          || hasPermission(resource.data.userId, 'recordReminders')
+          || (hasPermission(resource.data.userId, 'editMedicines')
+            && request.resource.data.status in ['upcoming', 'due', 'missed'])
+        );
+
+      // Only unconfirmed future reminders may be cleaned up when a schedule is edited/discontinued.
+      // Confirmed/historical reminders (taken, skipped, missed) are preserved permanently.
+      allow delete: if isAdmin()
+        || (!(resource.data.status in ['taken', 'skipped', 'missed']) && (
+          (isActiveUser() && resource.data.userId == request.auth.uid)
+          || hasPermission(resource.data.userId, 'editMedicines')
+        ));
+    }
+
+    // =========================================================================
+    // 9. reminderPreferences/{userId}
+    // Strictly owned by each user (notifications, sound, snooze, timezone).
+    // =========================================================================
+    match /reminderPreferences/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId) && isActiveUser() && isValidReminderPreferences(userId);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 10. reminderEvents/{eventId}  (Immutable Reminder History)
+    // =========================================================================
+    match /reminderEvents/{eventId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.userId, 'viewReminderHistory')
+          || hasPermission(resource.data.userId, 'viewAdherenceStats')
+          || hasPermission(resource.data.userId, 'viewReminderStatuses')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewReminderHistory')
+        || hasPermission(resource.data.userId, 'viewAdherenceStats')
+        || hasPermission(resource.data.userId, 'viewReminderStatuses');
+
+      allow create: if request.resource.data.eventId == eventId
+        && request.resource.data.reminderId is string
+        && request.resource.data.userId is string
+        && request.resource.data.medicineId is string
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.eventType in [
+          'generated',
+          'due',
+          'taken',
+          'skipped',
+          'snoozed',
+          'missed',
+          'cancelled',
+          'notification_sent',
+          'notification_failed'
+        ]
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.userId == request.auth.uid)
+          || hasPermission(request.resource.data.userId, 'recordReminders')
+          || (hasPermission(request.resource.data.userId, 'editMedicines')
+            && request.resource.data.eventType in ['generated', 'cancelled'])
+        );
 
       allow update, delete: if false;
     }
 
-    match /connections/{connectionId} {
-      allow read: if isSignedIn() && (
-        resource.data.patientId == currentUid()
-        || resource.data.requesterId == currentUid()
+    // =========================================================================
+    // 11. notificationTokens/{tokenId}  (Strictly Private FCM Device Tokens)
+    // =========================================================================
+    match /notificationTokens/{tokenId} {
+      allow get: if isSignedIn() && (
+        isAdmin()
+        || (resource == null && tokenId.split('_')[0] == request.auth.uid)
+        || (resource != null && resource.data.get('userId', '') == request.auth.uid)
       );
 
-      allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly([
-          'patientId',
-          'requesterId',
-          'requesterRole',
-          'status',
-          'createdAt'
-        ])
-        && request.resource.data.requesterId == currentUid()
-        && request.resource.data.patientId is string
-        && request.resource.data.patientId != currentUid()
-        && connectionId == connectionDocId(request.resource.data.patientId, currentUid())
-        && userExists(currentUid())
-        && userData(currentUid()).role in ['family', 'pharmacist']
-        && request.resource.data.requesterRole == userData(currentUid()).role
-        && hasRole(request.resource.data.patientId, 'patient')
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time;
-
-      allow update: if isSignedIn()
-        && resource.data.patientId == currentUid()
-        && resource.data.status == 'pending'
-        && request.resource.data.status in ['accepted', 'rejected']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
-
-      allow delete: if isSignedIn()
-        && resource.data.patientId == currentUid();
-    }
-
-    match /medicines/{medicineId} {
-      allow read: if isSignedIn() && (
-        resource.data.patientId == currentUid()
-        || (
-          hasRole(currentUid(), 'family')
-          && hasAcceptedConnection(resource.data.patientId, currentUid())
-        )
-        || (
-          resource.data.pharmacistId == currentUid()
-          && hasRole(currentUid(), 'pharmacist')
-          && hasAcceptedConnection(resource.data.patientId, currentUid())
-        )
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
       );
 
-      allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly([
-          'patientId',
-          'pharmacistId',
-          'medicineName',
-          'dosage',
-          'scheduledAt',
-          'status',
-          'respondedAt',
-          'createdAt'
-        ])
-        && request.resource.data.pharmacistId == currentUid()
-        && hasRole(currentUid(), 'pharmacist')
-        && request.resource.data.patientId is string
-        && hasRole(request.resource.data.patientId, 'patient')
-        && hasAcceptedConnection(request.resource.data.patientId, currentUid())
-        && request.resource.data.medicineName is string
-        && request.resource.data.medicineName.size() >= 1
-        && request.resource.data.medicineName.size() <= 120
-        && request.resource.data.dosage is string
-        && request.resource.data.dosage.size() >= 1
-        && request.resource.data.dosage.size() <= 80
-        && request.resource.data.scheduledAt is timestamp
-        && request.resource.data.scheduledAt > request.time
-        && request.resource.data.status == 'pending'
-        && request.resource.data.respondedAt == null
-        && request.resource.data.createdAt == request.time;
+      allow create: if isActiveUser()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 10
+        && tokenId.split('_')[0] == request.auth.uid;
 
-      allow update: if isSignedIn()
-        && resource.data.patientId == currentUid()
-        && resource.data.status == 'pending'
-        && resource.data.scheduledAt <= request.time
-        && request.resource.data.status in ['taken', 'skipped']
-        && request.resource.data.respondedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status',
-          'respondedAt'
-        ]);
+      allow update: if isActiveUser()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
+      );
     }
 
+    // =========================================================================
+    // 12. connectionEvents/{eventId}  (Immutable Connection Lifecycle History)
+    // =========================================================================
+    match /connectionEvents/{eventId} {
+      allow get: if isSignedIn() && (
+        isAdmin()
+        || (resource == null)
+        || (resource != null && (
+          resource.data.get('ownerId', '') == request.auth.uid
+          || resource.data.get('granteeId', '') == request.auth.uid
+        ))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.granteeId == request.auth.uid
+      );
+
+      allow create: if isActiveUser()
+        && request.resource.data.eventId == eventId
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.ownerId is string
+        && request.resource.data.granteeId is string
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || request.resource.data.granteeId == request.auth.uid
+        )
+        && request.resource.data.eventType in [
+          'request_sent',
+          'accepted',
+          'rejected',
+          'cancelled',
+          'permissions_updated',
+          'revoked',
+          'removed',
+          'expired'
+        ];
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 13. notifications/{notificationId}  (User-Private Notification Center)
+    // Strictly readable, updatable, and deletable ONLY by the recipient user.
+    // Creatable only by self, admin, or a connected/requesting user with a
+    // valid patientAccess relationship (prevents spam/impersonation).
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && (
+        isAdmin()
+        || (resource == null && notificationId.split('_')[0] == request.auth.uid)
+        || (resource != null && resource.data.get('userId', '') == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isActiveUser()
+        && request.resource.data.notificationId == notificationId
+        && request.resource.data.userId is string
+        && request.resource.data.userId.size() >= 4
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 2
+        && request.resource.data.message.size() <= 500
+        && request.resource.data.category in [
+          'medicine',
+          'refill',
+          'family',
+          'medicine_update',
+          'connection',
+          'message'
+        ]
+        && request.resource.data.read == false
+        && (
+          isAdmin()
+          || request.resource.data.userId == request.auth.uid
+          || hasAnyConnectionRecordBetween(request.resource.data.userId, request.auth.uid)
+        );
+
+      allow update: if isActiveUser()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.notificationId == resource.data.notificationId
+        && request.resource.data.category == resource.data.category
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isSignedIn() && (
+        isAdmin()
+        || resource.data.userId == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // 14. notificationPreferences/{userId}  (Strictly Private User Preferences)
+    // Connected users can NEVER view or modify another user's notification settings.
+    // =========================================================================
+    match /notificationPreferences/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId)
+        && isActiveUser()
+        && request.resource.data.userId == userId
+        && request.resource.data.medicineReminders is bool
+        && request.resource.data.missedMedicineAlerts is bool
+        && request.resource.data.familyUpdates is bool
+        && request.resource.data.connectionRequests is bool
+        && request.resource.data.medicineScheduleUpdates is bool
+        && request.resource.data.prescriptionUpdates is bool
+        && request.resource.data.permissionChanges is bool
+        && request.resource.data.messageNotifications is bool;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 15. conversations/{conversationId} & messages/{messageId}
+    // Private 1-to-1 messaging strictly gated by accepted connection AND
+    // explicit `sendMessages` permission (NEVER profile tags).
+    // Historical messages are preserved (not deleted) if a connection or
+    // messaging permission is revoked, while access & sending are blocked.
+    // =========================================================================
+    match /conversations/{conversationId} {
+      allow get: if isAdmin() || hasMessagingAccessByConversationId(conversationId);
+
+      allow list: if isAdmin()
+        || (isActiveUser()
+          && resource.data.participantIds is list
+          && resource.data.participantIds.size() == 2
+          && request.auth.uid in resource.data.participantIds
+          && hasMessagingPermissionBetween(
+            resource.data.participantIds[0],
+            resource.data.participantIds[1]
+          ));
+
+      allow create: if hasMessagingAccessByConversationId(conversationId)
+        && request.resource.data.conversationId == conversationId
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() == 2
+        && request.resource.data.participantIds[0] == conversationParts(conversationId)[0]
+        && request.resource.data.participantIds[1] == conversationParts(conversationId)[1];
+
+      allow update: if hasMessagingAccessByConversationId(conversationId)
+        && request.resource.data.conversationId == resource.data.conversationId
+        && request.resource.data.participantIds == resource.data.participantIds
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isAdmin() || hasMessagingAccessByConversationId(conversationId);
+
+        allow create: if hasMessagingAccessByConversationId(conversationId)
+          && request.resource.data.messageId == messageId
+          && request.resource.data.conversationId == conversationId
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.recipientId is string
+          && request.resource.data.recipientId != request.auth.uid
+          && request.resource.data.recipientId in conversationParts(conversationId)
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.messageType in [
+            'text',
+            'medicine_reminder',
+            'schedule_update',
+            'missed_reminder',
+            'care_update'
+          ]
+          && request.resource.data.read == false
+          && request.resource.data.get('readAt', null) == null;
+
+        // Only the authorized recipient may mark an incoming message as read.
+        // Message text, sender, type, and timestamps remain permanently immutable.
+        allow update: if hasMessagingAccessByConversationId(conversationId)
+          && resource.data.recipientId == request.auth.uid
+          && request.resource.data.messageId == resource.data.messageId
+          && request.resource.data.conversationId == resource.data.conversationId
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.recipientId == resource.data.recipientId
+          && request.resource.data.text == resource.data.text
+          && request.resource.data.messageType == resource.data.messageType
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.read == true
+          && request.resource.data.get('readBy', '') == request.auth.uid;
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // 16. userPresence/{userId}  (Lightweight Active/Last-Seen Presence)
+    // Strictly readable only by self, admin, or active accepted connections.
+    // =========================================================================
+    match /userPresence/{userId} {
+      allow get: if isAdmin()
+        || isOwner(userId)
+        || hasActiveConnectionBetween(userId, request.auth.uid);
+
+      allow list: if isAdmin();
+
+      allow create, update: if isOwner(userId)
+        && isActiveUser()
+        && request.resource.data.userId == userId
+        && request.resource.data.online is bool;
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 17. medicineInventory/{inventoryId}  (inventoryId == medicineId)
+    // User-controlled medicine stock & refill thresholds.
+    // Connected users can view ONLY with viewRefillInfo/manageRefills; updates
+    // require explicit manageRefills (or autoDeductOnTaken on confirmed Taken).
+    // =========================================================================
+    function isValidInventoryDocument(inventoryId) {
+      let data = request.resource.data;
+      return data.inventoryId == inventoryId
+        && data.medicineId == inventoryId
+        && data.userId is string
+        && data.userId.size() >= 4
+        && data.availableQuantity is number
+        && data.availableQuantity >= 0
+        && data.unit is string
+        && data.unit.size() >= 1
+        && data.unit.size() <= 30
+        && data.quantityPerDose is number
+        && data.quantityPerDose > 0
+        && data.thresholdType in ['days', 'quantity', 'both']
+        && data.refillStatus in [
+          'sufficient',
+          'refill_soon',
+          'refill_required',
+          'out_of_stock',
+          'estimate_unavailable'
+        ];
+    }
+
+    match /medicineInventory/{inventoryId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.userId, 'viewRefillInfo')
+          || hasPermission(resource.data.userId, 'manageRefills')
+          || hasPermission(resource.data.userId, 'editMedicines')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewRefillInfo')
+        || hasPermission(resource.data.userId, 'manageRefills')
+        || hasPermission(resource.data.userId, 'editMedicines');
+
+      allow create: if isValidInventoryDocument(inventoryId)
+        && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.userId == request.auth.uid)
+          || hasPermission(request.resource.data.userId, 'manageRefills')
+        );
+
+      allow update: if isValidInventoryDocument(inventoryId)
+        && request.resource.data.inventoryId == resource.data.inventoryId
+        && request.resource.data.medicineId == resource.data.medicineId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (isActiveUser() && resource.data.userId == request.auth.uid)
+          || hasPermission(resource.data.userId, 'manageRefills')
+          || (hasPermission(resource.data.userId, 'recordReminders')
+            && resource.data.get('autoDeductOnTaken', false) == true
+            && request.resource.data.get('autoDeductOnTaken', false) == true
+            && request.resource.data.availableQuantity <= resource.data.availableQuantity)
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 18. medicineRefillHistory/{refillId}  (Immutable Refill Transactions)
+    // Historical refill entries are preserved permanently (never editable/deletable).
+    // =========================================================================
+    match /medicineRefillHistory/{refillId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.userId, 'viewRefillInfo')
+          || hasPermission(resource.data.userId, 'manageRefills')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewRefillInfo')
+        || hasPermission(resource.data.userId, 'manageRefills');
+
+      allow create: if request.resource.data.refillId == refillId
+        && request.resource.data.medicineId is string
+        && request.resource.data.userId is string
+        && request.resource.data.recordedBy == request.auth.uid
+        && request.resource.data.quantityAdded is number
+        && request.resource.data.quantityAdded > 0
+        && request.resource.data.newQuantity is number
+        && request.resource.data.newQuantity >= 0
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.userId == request.auth.uid)
+          || hasPermission(request.resource.data.userId, 'manageRefills')
+        );
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 19. inventoryAdjustments/{adjustmentId}  (Immutable Adjustment Audit Log)
+    // =========================================================================
+    match /inventoryAdjustments/{adjustmentId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.userId, 'viewRefillInfo')
+          || hasPermission(resource.data.userId, 'manageRefills')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewRefillInfo')
+        || hasPermission(resource.data.userId, 'manageRefills');
+
+      allow create: if request.resource.data.adjustmentId == adjustmentId
+        && request.resource.data.medicineId is string
+        && request.resource.data.userId is string
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.newQuantity is number
+        && request.resource.data.newQuantity >= 0
+        && request.resource.data.adjustmentType in [
+          'initial_setup',
+          'purchased',
+          'consumed',
+          'confirmed_dose_taken',
+          'damaged_or_lost',
+          'correction'
+        ]
+        && (
+          isAdmin()
+          || (isActiveUser() && request.resource.data.userId == request.auth.uid)
+          || hasPermission(request.resource.data.userId, 'manageRefills')
+          || (hasPermission(request.resource.data.userId, 'recordReminders')
+            && request.resource.data.adjustmentType == 'confirmed_dose_taken')
+        );
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 20. adherenceSummaries & analyticsSummaries (Server-Managed Read-Only)
+    // Prevents clients from forging or manipulating adherence/analytics metrics.
+    // =========================================================================
+    match /adherenceSummaries/{summaryId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && hasPermission(resource.data.userId, 'viewAdherenceStats'));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewAdherenceStats');
+
+      allow write: if false;
+    }
+
+    match /analyticsSummaries/{summaryId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.userId == request.auth.uid)
+        || (resource != null && hasPermission(resource.data.userId, 'viewAdherenceStats'));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid)
+        || hasPermission(resource.data.userId, 'viewAdherenceStats');
+
+      allow write: if false;
+    }
+
+    // =========================================================================
+    // 21. medicineDeletionRequests/{requestId}  (Owner Confirmation Workflow)
+    // When a connected family member requests deletion of another user's medicine,
+    // the medicine is NOT deleted immediately — it goes here for the medicine
+    // owner to explicitly Confirm (delete) or Reject (keep).
+    // =========================================================================
+    match /medicineDeletionRequests/{requestId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && (
+          resource.data.ownerId == request.auth.uid
+          || resource.data.requestedBy == request.auth.uid
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && (
+          resource.data.ownerId == request.auth.uid
+          || resource.data.requestedBy == request.auth.uid
+        ));
+
+      allow create: if isActiveUser()
+        && request.resource.data.requestId == requestId
+        && request.resource.data.medicineId is string
+        && request.resource.data.ownerId is string
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.ownerId != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
+        && hasPermission(request.resource.data.ownerId, 'editMedicines');
+
+      allow update: if isActiveUser()
+        && resource.data.status == 'pending'
+        && request.resource.data.requestId == resource.data.requestId
+        && request.resource.data.medicineId == resource.data.medicineId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.requestedBy == resource.data.requestedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (resource.data.ownerId == request.auth.uid
+            && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.resolvedBy == request.auth.uid)
+          || (resource.data.requestedBy == request.auth.uid
+            && request.resource.data.status == 'cancelled')
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 22. emergencyContacts/{contactId}  (User-Controlled Emergency Contacts)
+    // Owner manages their own contacts (external or linked family members).
+    // Connected users can view ONLY when explicitly granted `viewEmergencyContact`.
+    // =========================================================================
+    function isValidEmergencyContact(contactId) {
+      let data = request.resource.data;
+      return data.contactId == contactId
+        && data.ownerId is string
+        && data.ownerId.size() >= 4
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.phoneNumber is string
+        && data.phoneNumber.size() >= 7
+        && data.phoneNumber.size() <= 30
+        && data.priority in ['primary', 'secondary'];
+    }
+
+    match /emergencyContacts/{contactId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && hasPermission(resource.data.ownerId, 'viewEmergencyContact'));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'viewEmergencyContact');
+
+      allow create: if isActiveUser()
+        && isValidEmergencyContact(contactId)
+        && request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if isActiveUser()
+        && isValidEmergencyContact(contactId)
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.contactId == resource.data.contactId
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 23. userSettings/{userId}  (Theme, Font Scale, Accessibility, Language)
+    // Strictly owner-private preferences synced across user's devices.
+    // =========================================================================
+    match /userSettings/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId)
+        && isActiveUser()
+        && request.resource.data.userId == userId
+        && request.resource.data.theme in ['light', 'dark', 'system']
+        && request.resource.data.fontSize in ['small', 'default', 'large', 'xlarge']
+        && request.resource.data.highContrast is bool
+        && request.resource.data.reducedMotion is bool
+        && request.resource.data.language in ['en', 'ne'];
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 24. privacySettings/{userId}  (Owner Privacy Defaults)
+    // Strictly owner-private; actual access to connected users is enforced on patientAccess.
+    // =========================================================================
+    match /privacySettings/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId)
+        && isActiveUser()
+        && request.resource.data.userId == userId;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 25. medicalReports/{reportId}  (AI OCR Medical Reports & Summaries)
+    // Separate `viewMedicalReports` and `uploadMedicalReports` permissions.
+    // Profile tags NEVER grant access. Only the owner (or admin) may delete.
+    // =========================================================================
+    function isValidMedicalReport(reportId) {
+      let data = request.resource.data;
+      return data.reportId == reportId
+        && data.ownerId is string
+        && data.ownerId.size() >= 4
+        && data.uploadedBy is string
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 160
+        && data.category in [
+          'Blood Test',
+          'CBC',
+          'Diabetes Report',
+          'Kidney Function Test',
+          'Liver Function Test',
+          'Lipid Profile',
+          'X-Ray',
+          'Ultrasound',
+          'MRI',
+          'CT Scan',
+          'Prescription',
+          'Other Medical Documents'
+        ]
+        && data.storagePath is string
+        && data.storagePath.size() >= 5
+        && data.fileName is string
+        && data.fileType in ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png']
+        && data.processingStatus in [
+          'uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ];
+    }
+
+    match /medicalReports/{reportId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.ownerId, 'viewMedicalReports')
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'viewMedicalReports')
+        || hasPermission(resource.data.ownerId, 'uploadMedicalReports');
+
+      allow create: if isActiveUser()
+        && isValidMedicalReport(reportId)
+        && request.resource.data.uploadedBy == request.auth.uid
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      allow update: if isActiveUser()
+        && isValidMedicalReport(reportId)
+        && request.resource.data.reportId == resource.data.reportId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.uploadedBy == resource.data.uploadedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || resource.data.ownerId == request.auth.uid
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      // Strictly owner (or admin) can delete medical reports
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 26. medicalReportProcessing/{processingId}  (OCR Job Audit & Retry Status)
+    // =========================================================================
+    match /medicalReportProcessing/{processingId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.ownerId, 'viewMedicalReports')
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'viewMedicalReports')
+        || hasPermission(resource.data.ownerId, 'uploadMedicalReports');
+
+      allow create, update: if isActiveUser()
+        && request.resource.data.processingId == processingId
+        && request.resource.data.reportId is string
+        && request.resource.data.ownerId is string
+        && request.resource.data.status in [
+          'uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 27. medicineAiExtractions/{extractionId}  (AI Medicine Entry Staging)
+    // Temporary staging records for user verification before saving into `medicines`.
+    // =========================================================================
+    match /medicineAiExtractions/{extractionId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && hasPermission(resource.data.ownerId, 'editMedicines'));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'editMedicines');
+
+      allow create: if isActiveUser()
+        && request.resource.data.extractionId == extractionId
+        && request.resource.data.ownerId is string
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.processingStatus in [
+          'image_uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'editMedicines')
+        );
+
+      allow update: if isActiveUser()
+        && request.resource.data.extractionId == resource.data.extractionId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.uploadedBy == resource.data.uploadedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.processingStatus in [
+          'image_uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          resource.data.ownerId == request.auth.uid
+          || hasPermission(resource.data.ownerId, 'editMedicines')
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || (isActiveUser() && resource.data.uploadedBy == request.auth.uid);
+    }
+
+    // Default deny for everything else
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="2048" height="2048">
+  <defs>
+    <clipPath id="capsuleClip">
+      <rect x="382" y="222" width="260" height="580" rx="130" transform="rotate(45 512 512)"/>
+    </clipPath>
+
+  </defs>
+  <g style="filter:drop-shadow(0 14px 16px rgba(0,45,42,0.16))">
+    <!-- alarm arc -->
+    <path d="M 318 368 A 285 285 0 1 1 668 742" fill="none" stroke="#0B5F5A" stroke-width="38" stroke-linecap="round"/>
+    <!-- bells -->
+    <path d="M -72 28 A 72 58 0 0 1 72 28 Z" fill="#0B5F5A" transform="translate(268 272) rotate(-32)"/>
+    <path d="M -72 28 A 72 58 0 0 1 72 28 Z" fill="#0B5F5A" transform="translate(824 222) rotate(38)"/>
+    <!-- feet -->
+    <rect x="282" y="742" width="72" height="92" rx="30" fill="#0B5F5A" transform="rotate(28 318 788)"/>
+    <rect x="520" y="742" width="72" height="104" rx="30" fill="#0B5F5A" transform="rotate(-24 556 794)"/>
+    <!-- capsule -->
+    <g clip-path="url(#capsuleClip)">
+      <g transform="rotate(45 512 512)">
+        <rect x="382" y="222" width="260" height="290" fill="#0B5F5A"/>
+        <rect x="382" y="512" width="260" height="290" fill="#14B8A6"/>
+        <rect x="382" y="502" width="260" height="14" fill="#FFFFFF"/>
+      </g>
+    </g>
+    <!-- heart -->
+    <path d="M 432 692 C 380 648 338 618 338 572 C 338 538 362 516 392 516 C 414 516 428 528 432 542 C 438 526 454 514 476 514 C 508 514 530 538 530 570 C 530 618 486 650 432 692 Z" fill="#CCFBF1" transform="rotate(-8 434 603)"/>
+    <!-- clock hands (negative-space style) -->
+    <g stroke="#FFFFFF" stroke-width="17" stroke-linecap="round">
+      <line x1="592" y1="442" x2="592" y2="362"/>
+      <line x1="592" y1="442" x2="660" y2="478"/>
+    </g>
+    <circle cx="592" cy="442" r="21" fill="#FFFFFF"/>
+  </g>
+</svg>
