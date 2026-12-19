@@ -25,7 +25,10 @@ import {
 } from '../utils/reminderEngine';
 import { ensureFreshVerifiedToken } from './authService';
 import { applyConfirmedDoseDeductionIfEnabled } from './inventoryService';
-import { notifyAuthorizedConnectedUsers } from './notificationService';
+import {
+  createNotificationRecord,
+  notifyAuthorizedConnectedUsers,
+} from './notificationService';
 
 function generateEventId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -81,7 +84,7 @@ export function subscribeToUserReminders(userId, onData, onError) {
   const q = query(
     collection(db, 'medicineReminders'),
     where('userId', '==', userId),
-    limit(250)
+    limit(500)
   );
   return onSnapshot(
     q,
@@ -197,6 +200,9 @@ export async function syncUserRemindersFromSchedules({
     opCount += 1;
   }
 
+  const newlyMissed = [];
+  const newlyDue = [];
+
   // 2. Clean up orphaned future pending reminders & persist due/missed transitions
   for (const existing of existingReminders) {
     if (opCount >= maxOps) break;
@@ -232,6 +238,9 @@ export async function syncUserRemindersFromSchedules({
       };
       if (nextStatus === 'missed') {
         patch.missedAt = serverTimestamp();
+        newlyMissed.push({ ...existing, docId: remId, med });
+      } else if (nextStatus === 'due') {
+        newlyDue.push({ ...existing, docId: remId, med });
       }
       batch.update(doc(db, 'medicineReminders', remId), patch);
       opCount += 1;
@@ -259,6 +268,54 @@ export async function syncUserRemindersFromSchedules({
 
   if (opCount > 0) {
     await withTimeout(batch.commit(), 15000, 'Synchronizing reminders timed out.');
+  }
+
+  // Emit deduplicated in-app notifications for newly due & newly missed doses
+  if (actorUid) {
+    for (const item of newlyDue) {
+      const medName = item.med?.medicineName || 'Scheduled Medicine';
+      createNotificationRecord({
+        recipientId: item.userId,
+        actorId: actorUid,
+        title: `Medicine Due: ${medName}`,
+        message: `${item.med?.strength ? `${item.med.strength} · ` : ''}${
+          item.med?.dosageInstructions || 'Time to take your scheduled dose.'
+        } (${item.scheduledTime || ''})`,
+        category: 'medicine',
+        eventType: 'reminder_due',
+        actionUrl: '/reminders',
+        entityRef: { type: 'reminder', id: item.docId, medicineId: item.medicineId },
+        dedupeKey: `due_${item.docId}_s${item.snoozeCount || 0}`,
+      }).catch(() => {});
+    }
+
+    for (const item of newlyMissed) {
+      const medName = item.med?.medicineName || 'Scheduled Medicine';
+      createNotificationRecord({
+        recipientId: item.userId,
+        actorId: actorUid,
+        title: `Missed Medicine: ${medName}`,
+        message: `Your scheduled reminder at ${item.scheduledTime || ''} passed its confirmation window.`,
+        category: 'medicine',
+        eventType: 'reminder_missed',
+        actionUrl: '/reminders',
+        entityRef: { type: 'reminder', id: item.docId, medicineId: item.medicineId },
+        dedupeKey: `${item.docId}_missed`,
+      }).catch(() => {});
+
+      notifyAuthorizedConnectedUsers({
+        ownerId: item.userId,
+        actorId: actorUid,
+        title: 'Missed Medicine Alert',
+        message: `A scheduled medicine (${item.scheduledTime || ''}) was missed.`,
+        category: 'family',
+        eventType: 'family_medicine_missed',
+        actionUrl: `/connected/${item.userId}`,
+        entityRef: { type: 'reminder', id: item.docId, ownerId: item.userId },
+        requiredPermissions: ['viewReminderStatuses', 'viewReminderHistory'],
+        dedupeSuffix: `${item.docId}_missed`,
+      }).catch(() => {});
+    }
   }
 
   return { generated, updated, cleaned };

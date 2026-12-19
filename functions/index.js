@@ -56,7 +56,7 @@ async function syncUserReminders(userId, nowMs = Date.now()) {
     defaultTimezone: prefs.timezone,
     missedWindowMinutes: prefs.missedWindowMinutes,
     nowMs,
-    daysAhead: 1,
+    daysAhead: 2,
   });
 
   const existingIds = new Set(existingSnap.docs.map((d) => d.id));
@@ -480,6 +480,22 @@ export const processDueReminders = onSchedule('every 1 minutes', async () => {
         const med = medCache[rem.medicineId];
         if (med && med.status === 'active') {
           await sendFcmForReminder(docSnap, med, prefs);
+
+          // Also create the deduplicated in-app Notification Center entry so every
+          // scheduled dose (including after midnight daily reset) appears in the bell popup!
+          await createAndPushNotification({
+            recipientId: rem.userId,
+            actorId: 'system',
+            title: `Medicine Due: ${med.medicineName}`,
+            message: `${med.strength ? `${med.strength} · ` : ''}${
+              med.dosageInstructions || 'Time to take your scheduled medicine.'
+            } (${rem.scheduledTime || ''})`,
+            category: 'medicine',
+            eventType: (rem.snoozeCount || 0) > 0 ? 'reminder_snoozed' : 'reminder_due',
+            actionUrl: '/reminders',
+            entityRef: { type: 'reminder', id: docSnap.id, medicineId: rem.medicineId },
+            dedupeKey: `due_${docSnap.id}_s${rem.snoozeCount || 0}`,
+          });
         }
       }
     }

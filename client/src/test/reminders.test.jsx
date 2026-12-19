@@ -129,6 +129,95 @@ describe('Category 5 Reminder Generation, Timezones, Frequencies & Status Rules'
     expect(doesScheduleMatchDate(customSch, ACTIVE_MED_A, '2026-12-19')).toBe(true);
   });
 
+  it('resets daily medicine status after midnight (12:00 AM) and fires due notifications again at set times', () => {
+    const xyzMed = {
+      docId: 'MED-XYZ',
+      medicineId: 'MED-XYZ',
+      patientId: 'person-a',
+      medicineName: 'xyz',
+      strength: '500 mg',
+      dosageInstructions: '1 tablet daily',
+      frequency: 'Twice daily',
+      startDate: '2026-12-01',
+      endDate: '',
+      status: 'active',
+    };
+    const xyzSch = {
+      scheduleId: 'SCH-XYZ',
+      medicineId: 'MED-XYZ',
+      patientId: 'person-a',
+      frequency: 'Twice daily',
+      scheduledTimes: ['08:00', '20:00'],
+      daysOfWeek: [],
+      startDate: '2026-12-01',
+      endDate: '',
+      timezone: 'UTC',
+      status: 'active',
+    };
+    const medMap = { 'MED-XYZ': xyzMed };
+
+    // Day 1 (Dec 19) doses already marked Taken
+    const day1Taken = [
+      {
+        reminderId: 'SCH-XYZ_2026-12-19_0800',
+        medicineId: 'MED-XYZ',
+        scheduleId: 'SCH-XYZ',
+        localDate: '2026-12-19',
+        scheduledTime: '08:00',
+        scheduledAt: new Date('2026-12-19T08:00:00.000Z'),
+        status: 'taken',
+      },
+      {
+        reminderId: 'SCH-XYZ_2026-12-19_2000',
+        medicineId: 'MED-XYZ',
+        scheduleId: 'SCH-XYZ',
+        localDate: '2026-12-19',
+        scheduledTime: '20:00',
+        scheduledAt: new Date('2026-12-19T20:00:00.000Z'),
+        status: 'taken',
+      },
+    ];
+
+    // Right after midnight (12:00:05 AM on Dec 20)
+    const afterMidnightMs = Date.parse('2026-12-20T00:00:05.000Z');
+    const day2Generated = computeExpectedReminders({
+      schedules: [xyzSch],
+      medicineMap: medMap,
+      defaultTimezone: 'UTC',
+      nowMs: afterMidnightMs,
+      daysAhead: 1,
+    });
+    const dec20Reminders = day2Generated
+      .filter((r) => r.localDate === '2026-12-20')
+      .map((r) => ({ ...r, status: r.initialStatus, scheduledAt: r.scheduledAtDate }));
+
+    expect(dec20Reminders).toHaveLength(2);
+    expect(dec20Reminders[0].reminderId).toBe('SCH-XYZ_2026-12-20_0800');
+    expect(dec20Reminders[0].status).toBe('upcoming');
+    expect(dec20Reminders[1].reminderId).toBe('SCH-XYZ_2026-12-20_2000');
+    expect(dec20Reminders[1].status).toBe('upcoming');
+
+    // Dashboard filtered for Dec 20 shows fresh 0/2 reset while Day 1 stays preserved in history
+    const allReminders = [...day1Taken, ...dec20Reminders];
+    const dashAfterMidnight = categorizeRemindersForDashboard(allReminders, {
+      nowMs: afterMidnightMs,
+      filterLocalDate: '2026-12-20',
+    });
+    expect(dashAfterMidnight.stats.total).toBe(2);
+    expect(dashAfterMidnight.stats.taken).toBe(0);
+    expect(dashAfterMidnight.upcoming).toHaveLength(2);
+
+    // At 08:00 AM on Dec 20, the reset reminder becomes Due again so notification fires!
+    const at8AmDec20 = Date.parse('2026-12-20T08:00:00.000Z');
+    const dashAt8Am = categorizeRemindersForDashboard(allReminders, {
+      nowMs: at8AmDec20,
+      filterLocalDate: '2026-12-20',
+    });
+    expect(dashAt8Am.dueNow).toHaveLength(1);
+    expect(dashAt8Am.dueNow[0].reminderId).toBe('SCH-XYZ_2026-12-20_0800');
+    expect(dashAt8Am.dueNow[0].effectiveStatus).toBe('due');
+  });
+
   it('generates duplicate-free reminders for multiple medicines, multiple times/day, and excludes stopped meds', () => {
     const nowMs = Date.parse('2026-12-19T10:00:00.000Z');
     const schedules = [

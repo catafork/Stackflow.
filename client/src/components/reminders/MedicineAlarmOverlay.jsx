@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useReminders } from '../../hooks/useReminders';
 import {
+  createNotificationRecord,
   showBrowserReminderNotification,
   subscribeToForegroundFcmMessages,
 } from '../../services/notificationService';
@@ -96,27 +97,49 @@ export function MedicineAlarmOverlay() {
     return !dismissedKeys.has(key);
   });
 
-  // Trigger accessible chime + browser notification once per due/snooze-ended occurrence
+  // Trigger chime, browser notification, AND in-app Notification Bell entry once per
+  // scheduled date/time (and again after snooze ends). Because each reminderId encodes
+  // the localDate + timeHHMM (e.g. SCH-1_2026-12-20_0800), after midnight (12:00 AM)
+  // the new day's fresh schedule automatically fires brand-new notifications at every set time!
   useEffect(() => {
     if (!isEligible || activeAlarmReminders.length === 0) return;
 
     let newlyTriggered = false;
     for (const rem of activeAlarmReminders) {
-      const key = `${rem.docId || rem.reminderId}_${rem.snoozeCount || 0}`;
+      const remId = rem.docId || rem.reminderId;
+      const snoozeIdx = rem.snoozeCount || 0;
+      const key = `${remId}_${snoozeIdx}`;
       if (alertedKeysRef.current.has(key)) continue;
       alertedKeysRef.current.add(key);
       newlyTriggered = true;
 
       const med = medicineMap[rem.medicineId];
+      const medName = med?.medicineName || 'Scheduled Medicine';
+      const timeLabel = formatTime12Hour(rem.scheduledTime);
+      const detailBody = `${med?.strength ? `${med.strength} · ` : ''}${
+        med?.dosageInstructions || 'Time to take your scheduled medicine.'
+      } (${timeLabel})`;
+
       if (preferences.notificationsEnabled && preferences.notifyOnDue) {
         showBrowserReminderNotification({
-          title: `Medicine Due: ${med?.medicineName || 'Scheduled Medicine'}`,
-          body: `${med?.strength ? `${med.strength} · ` : ''}${
-            med?.dosageInstructions || 'Please confirm Taken, Skipped, or Snooze.'
-          } (${formatTime12Hour(rem.scheduledTime)})`,
-          tag: rem.docId || rem.reminderId,
+          title: `Medicine Due: ${medName}`,
+          body: detailBody,
+          tag: key,
           onClick: () => navigate('/reminders'),
         });
+
+        // Persist in-app Notification Bell popover alert (deduplicated per date/time/snooze)
+        createNotificationRecord({
+          recipientId: rem.userId || firebaseUser.uid,
+          actorId: firebaseUser.uid,
+          title: snoozeIdx > 0 ? `Snoozed Reminder Due: ${medName}` : `Medicine Due: ${medName}`,
+          message: detailBody,
+          category: 'medicine',
+          eventType: snoozeIdx > 0 ? 'reminder_snoozed' : 'reminder_due',
+          actionUrl: '/reminders',
+          entityRef: { type: 'reminder', id: remId, medicineId: rem.medicineId },
+          dedupeKey: `due_${remId}_s${snoozeIdx}`,
+        }).catch(() => {});
       }
     }
 
@@ -125,6 +148,7 @@ export function MedicineAlarmOverlay() {
     }
   }, [
     isEligible,
+    firebaseUser?.uid,
     activeAlarmReminders,
     medicineMap,
     preferences.notificationsEnabled,

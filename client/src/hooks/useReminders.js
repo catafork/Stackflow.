@@ -56,11 +56,69 @@ export function useReminders({
   const loadedFlagsRef = useRef({ meds: false, sch: false, rem: false });
   const syncInFlightRef = useRef(false);
 
-  // Live 30-second clock so due/overdue/missed states update automatically even offline
+  // Live 15-second clock so due/overdue/missed states stay accurate even offline
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    const timer = setInterval(() => setNowMs(Date.now()), 15000);
     return () => clearInterval(timer);
   }, []);
+
+  // Exact local midnight (12:00 AM) rollover timer: resets daily view to the new day's
+  // fresh Upcoming reminders automatically right after midnight without refreshing.
+  const todayLocalDate = useMemo(
+    () => getTodayLocalDate(preferences.timezone, nowMs),
+    [preferences.timezone, nowMs]
+  );
+
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      2,
+      0
+    );
+    const delayMs = Math.max(1500, nextMidnight.getTime() - now.getTime());
+    const timer = setTimeout(() => {
+      setNowMs(Date.now());
+    }, Math.min(delayMs, 2147483000));
+    return () => clearTimeout(timer);
+  }, [todayLocalDate]);
+
+  // Precision wake timer for the exact scheduled/snoozed instant of the next upcoming dose
+  useEffect(() => {
+    if (!reminders || reminders.length === 0) return undefined;
+    const current = Date.now();
+    let soonestMs = Infinity;
+
+    for (const rem of reminders) {
+      if (rem.status !== 'upcoming' && rem.status !== 'snoozed') continue;
+      const targetMs =
+        rem.status === 'snoozed' && rem.snoozedUntil
+          ? typeof rem.snoozedUntil?.toMillis === 'function'
+            ? rem.snoozedUntil.toMillis()
+            : new Date(rem.snoozedUntil).getTime()
+          : typeof rem.scheduledAt?.toMillis === 'function'
+            ? rem.scheduledAt.toMillis()
+            : new Date(rem.scheduledAt).getTime();
+
+      if (Number.isFinite(targetMs) && targetMs > current && targetMs < soonestMs) {
+        soonestMs = targetMs;
+      }
+    }
+
+    if (!Number.isFinite(soonestMs)) return undefined;
+    const waitMs = soonestMs - current + 500;
+    // Only schedule direct timeout when within next 6 hours (interval handles longer spans)
+    if (waitMs > 6 * 3600 * 1000) return undefined;
+
+    const timer = setTimeout(() => {
+      setNowMs(Date.now());
+    }, Math.max(500, waitMs));
+    return () => clearTimeout(timer);
+  }, [reminders, nowMs]);
 
   // Track offline/online reconnection
   useEffect(() => {
@@ -163,7 +221,7 @@ export function useReminders({
         preferences,
         actorUid: firebaseUser?.uid || null,
         nowMs: Date.now(),
-        daysAhead: 1,
+        daysAhead: 2,
       });
     } catch (err) {
       // Do not clobber dashboard on transient network hiccup
@@ -204,7 +262,7 @@ export function useReminders({
     if (schedules.length === 0 && reminders.length === 0) return;
     syncNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowSync, loading, isOffline, scheduleSignature, medicineSignature, preferences.timezone, preferences.missedWindowMinutes, minuteBucket]);
+  }, [allowSync, loading, isOffline, scheduleSignature, medicineSignature, preferences.timezone, preferences.missedWindowMinutes, todayLocalDate, minuteBucket]);
 
   const medicineMap = useMemo(() => {
     const map = {};
@@ -223,11 +281,6 @@ export function useReminders({
     }
     return map;
   }, [schedules]);
-
-  const todayLocalDate = useMemo(
-    () => getTodayLocalDate(preferences.timezone, nowMs),
-    [preferences.timezone, nowMs]
-  );
 
   const activeDate = selectedLocalDate || todayLocalDate;
 

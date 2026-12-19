@@ -8,7 +8,20 @@ import {
   validateMedicineForm,
 } from '../../utils/medicineValidation';
 
+const DEFAULT_TIMES_BY_FREQUENCY = {
+  'Once daily': ['08:00'],
+  'Twice daily': ['08:00', '20:00'],
+  'Three times daily': ['08:00', '14:00', '20:00'],
+  'Four times daily': ['08:00', '12:00', '17:00', '21:00'],
+  'Every 8 hours': ['07:00', '15:00', '23:00'],
+  'Every 12 hours': ['08:00', '20:00'],
+  Weekly: ['08:00'],
+  'Specific days': ['08:00'],
+  Custom: ['08:00'],
+};
+
 function buildInitial(initialMedicine, preselectedPatientId) {
+  const freq = initialMedicine?.frequency || 'Once daily';
   return {
     patientId: initialMedicine?.patientId || preselectedPatientId || '',
     medicineName: initialMedicine?.medicineName || '',
@@ -17,12 +30,14 @@ function buildInitial(initialMedicine, preselectedPatientId) {
     strength: initialMedicine?.strength || '',
     dosageInstructions: initialMedicine?.dosageInstructions || '',
     administrationRoute: initialMedicine?.administrationRoute || 'Oral',
-    frequency: initialMedicine?.frequency || 'Once daily',
+    frequency: freq,
     customFrequency: initialMedicine?.customFrequency || '',
     administrationTimes:
       initialMedicine?.administrationTimes?.length > 0
         ? [...initialMedicine.administrationTimes]
-        : [],
+        : initialMedicine
+          ? []
+          : [...(DEFAULT_TIMES_BY_FREQUENCY[freq] || ['08:00'])],
     startDate: initialMedicine?.startDate || getTodayIsoDate(),
     endDate: initialMedicine?.endDate || '',
     specialInstructions: initialMedicine?.specialInstructions || '',
@@ -63,10 +78,17 @@ export function MedicineForm({
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setValues((prev) => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value,
-    }));
+    setValues((prev) => {
+      const next = {
+        ...prev,
+        [name]: type === 'checkbox' ? checked : value,
+      };
+      // When selecting a new frequency on a new medicine, auto-populate sensible daily times
+      if (name === 'frequency' && !isEditing && DEFAULT_TIMES_BY_FREQUENCY[value]) {
+        next.administrationTimes = [...DEFAULT_TIMES_BY_FREQUENCY[value]];
+      }
+      return next;
+    });
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: '' }));
     }
