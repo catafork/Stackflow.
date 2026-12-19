@@ -1,0 +1,206 @@
+import { useMemo, useState } from 'react';
+import { ArrowLeft, CalendarClock } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertBanner } from '../../components/common/AlertBanner';
+import { MedicineForm } from '../../components/medicines/MedicineForm';
+import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
+import { useAuth } from '../../hooks/useAuth';
+import { useConnections } from '../../hooks/useConnections';
+import { createMedicineSchedule } from '../../services/medicineScheduleService';
+import { createMedicineRecord } from '../../services/medicineService';
+import { sanitizePermissions } from '../../utils/validation';
+
+export function AddMedicinePage() {
+  const [searchParams] = useSearchParams();
+  const { firebaseUser, userProfile } = useAuth();
+  const { activeOutgoing } = useConnections();
+  const navigate = useNavigate();
+
+  // Editable targets: always self + any connected owner who granted editMedicines
+  const editableProfiles = useMemo(() => {
+    const list = [
+      {
+        id: firebaseUser?.uid || '',
+        docId: firebaseUser?.uid || '',
+        patientId: firebaseUser?.uid || '',
+        fullName: userProfile?.fullName || firebaseUser?.displayName || 'My Profile',
+        isSelf: true,
+        canManagePrescriptions: true,
+      },
+    ];
+
+    for (const conn of activeOutgoing) {
+      const perms = sanitizePermissions(conn.permissions);
+      if (!perms.editMedicines) continue;
+      const ownerId = conn.ownerId || conn.patientId;
+      if (!ownerId || ownerId === firebaseUser?.uid) continue;
+      list.push({
+        id: ownerId,
+        docId: ownerId,
+        patientId: ownerId,
+        fullName: conn.ownerName || 'Connected User',
+        isSelf: false,
+        canManagePrescriptions: perms.managePrescriptions,
+      });
+    }
+    return list;
+  }, [firebaseUser, userProfile, activeOutgoing]);
+
+  const requestedOwner = searchParams.get('ownerId') || searchParams.get('patientId') || '';
+  const initialOwnerId = editableProfiles.some((p) => p.id === requestedOwner)
+    ? requestedOwner
+    : firebaseUser?.uid || '';
+
+  const [selectedOwnerId, setSelectedOwnerId] = useState(initialOwnerId);
+  const [createdMedicine, setCreatedMedicine] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const selectedTarget =
+    editableProfiles.find((p) => p.id === selectedOwnerId) || editableProfiles[0];
+
+  const handleCreateMedicine = async (formValues) => {
+    setError('');
+    setNotice('');
+    setSubmitting(true);
+    try {
+      const targetId = formValues.patientId || firebaseUser.uid;
+      const target = editableProfiles.find((p) => p.id === targetId);
+      if (!target) {
+        throw new Error('You do not have Edit Medicine Records permission for that account.');
+      }
+
+      setSelectedOwnerId(targetId);
+      const created = await createMedicineRecord({
+        formValues: { ...formValues, patientId: targetId },
+        pharmacistId: firebaseUser.uid,
+        createdBy: firebaseUser.uid,
+        canManagePrescriptions: target.canManagePrescriptions,
+      });
+
+      if (formValues.administrationTimes?.length > 0) {
+        await createMedicineSchedule({
+          medicine: created,
+          formValues: {
+            frequency: formValues.frequency,
+            customFrequency: formValues.customFrequency,
+            scheduledTimes: formValues.administrationTimes,
+            daysOfWeek: [],
+            startDate: formValues.startDate,
+            endDate: formValues.endDate,
+            dosageInstructions: formValues.dosageInstructions,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            instructions: formValues.specialInstructions,
+            requiresPharmacistReview: formValues.requiresPharmacistReview,
+          },
+          existingSchedules: [],
+          createdBy: firebaseUser.uid,
+        });
+      }
+
+      setCreatedMedicine(created);
+      setNotice(
+        `Medicine ${created.medicineName} (${created.medicineId}) saved! You can add another reminder schedule below or open the Medicine Details page.`
+      );
+    } catch (err) {
+      setError(err.message || 'Unable to save medicine record.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateSchedule = async (scheduleValues) => {
+    if (!createdMedicine) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      await createMedicineSchedule({
+        medicine: createdMedicine,
+        formValues: scheduleValues,
+        existingSchedules: [],
+        createdBy: firebaseUser.uid,
+      });
+      navigate(`/medicines/${createdMedicine.docId || createdMedicine.medicineId}`, {
+        replace: true,
+      });
+    } catch (err) {
+      setError(err.message || 'Unable to create medicine schedule.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="container">
+      <div className="mb-2">
+        <Link to="/medicines" className="btn btn-secondary btn-sm">
+          <ArrowLeft size={16} />
+          <span>Back to Medicines</span>
+        </Link>
+      </div>
+
+      {notice && (
+        <div className="mb-2">
+          <AlertBanner type="success">{notice}</AlertBanner>
+        </div>
+      )}
+
+      {!createdMedicine ? (
+        <div className="card">
+          <div className="card-header">
+            <h1 className="card-title">Add Medicine Record</h1>
+            <p className="card-subtitle">
+              Add a medicine for your own profile or any connected user who granted you Edit
+              Medicine Records permission.
+            </p>
+          </div>
+
+          <MedicineForm
+            patients={editableProfiles.length > 1 ? editableProfiles : []}
+            preselectedPatientId={initialOwnerId}
+            fixedOwnerLabel={selectedTarget?.fullName || 'My Profile'}
+            canManagePrescriptions={Boolean(selectedTarget?.canManagePrescriptions)}
+            onSubmit={handleCreateMedicine}
+            onCancel={() => navigate('/medicines')}
+            submitting={submitting}
+            serverError={error}
+          />
+        </div>
+      ) : (
+        <div className="card form-stack">
+          <div className="flex-between">
+            <div className="flex-row">
+              <CalendarClock size={22} color="var(--primary)" />
+              <div>
+                <h1 className="card-title" style={{ margin: 0 }}>
+                  Configure Schedule for {createdMedicine.medicineName}
+                </h1>
+                <p className="card-subtitle">
+                  Step 2 (Optional): Set prescribed daily times within the treatment period.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to={`/medicines/${createdMedicine.docId || createdMedicine.medicineId}`}
+              className="btn btn-secondary btn-sm"
+            >
+              Skip &amp; View Medicine
+            </Link>
+          </div>
+
+          <MedicineScheduleForm
+            medicine={createdMedicine}
+            onSubmit={handleCreateSchedule}
+            onCancel={() =>
+              navigate(`/medicines/${createdMedicine.docId || createdMedicine.medicineId}`)
+            }
+            submitting={submitting}
+            serverError={error}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

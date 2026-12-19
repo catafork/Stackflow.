@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function accessPath(ownerId, granteeId) {
+      return /databases/(default)/documents/patientAccess/$(ownerId + '_' + granteeId);
+    }
+
+    function hasActiveConnection(ownerId) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return isSignedIn()
+        && firestore.exists(path)
+        && firestore.get(path).data.get('accessStatus', '') == 'active';
+    }
+
+    function hasEditProfilePermission(ownerId) {
+      let path = accessPath(ownerId, request.auth.uid);
+      return hasActiveConnection(ownerId)
+        && firestore.get(path).data.get('permissions', {}).get('editProfile', false) == true;
+    }
+
+    // User profile pictures (owner uploads; owner or connected users can view)
+    match /profilePictures/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || hasActiveConnection(userId));
+
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && isValidImageUpload();
+
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Care profile pictures (owner or connected user with explicit editProfile permission)
+    match /patientPictures/{ownerId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == ownerId || hasActiveConnection(ownerId));
+
+      allow create, update: if isSignedIn()
+        && (request.auth.uid == ownerId || hasEditProfilePermission(ownerId))
+        && isValidImageUpload();
+
+      allow delete: if isSignedIn()
+        && (request.auth.uid == ownerId || hasEditProfilePermission(ownerId));
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

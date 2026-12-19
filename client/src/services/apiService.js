@@ -1,0 +1,60 @@
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+
+async function request(path, { method = 'GET', token = null, body = null } = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed with status ${response.status}`);
+    error.status = response.status;
+    error.code = data.code;
+    error.details = data.errors;
+    throw error;
+  }
+
+  return data;
+}
+
+export const apiService = {
+  getHealth: () => request('/health'),
+  getSession: (token) => request('/auth/session', { token }),
+  getSecuritySummary: (token) => request('/auth/security-summary', { token }),
+  redeemCareInvite: (token, payload) =>
+    request('/connections/redeem', { method: 'POST', token, body: payload }),
+  listPatients: (token) => request('/patients', { token }),
+  createPatient: (token, payload) =>
+    request('/patients', { method: 'POST', token, body: payload }),
+  getPatient: (token, patientId) => request(`/patients/${patientId}`, { token }),
+  updatePatient: (token, patientId, payload) =>
+    request(`/patients/${patientId}`, { method: 'PATCH', token, body: payload }),
+  updatePatientStatus: (token, patientId, status) =>
+    request(`/patients/${patientId}/status`, { method: 'PATCH', token, body: { status } }),
+  reassignPatient: (token, patientId, payload) =>
+    request(`/patients/${patientId}/reassign`, { method: 'POST', token, body: payload }),
+  listMedicines: (token) => request('/medicines', { token }),
+  createMedicine: (token, payload) =>
+    request('/medicines', { method: 'POST', token, body: payload }),
+  updateMedicine: (token, medicineId, payload) =>
+    request(`/medicines/${medicineId}`, { method: 'PATCH', token, body: payload }),
+  updateMedicineStatus: (token, medicineId, payload) =>
+    request(`/medicines/${medicineId}/status`, { method: 'PATCH', token, body: payload }),
+  createSchedule: (token, medicineId, payload) =>
+    request(`/medicines/${medicineId}/schedules`, { method: 'POST', token, body: payload }),
+  updateSchedule: (token, scheduleId, payload) =>
+    request(`/medicines/schedules/${scheduleId}`, { method: 'PATCH', token, body: payload }),
+  listAuditLogs: (token) => request('/medicines/audit/logs', { token }),
+  deleteAccountOnServer: (token) =>
+    request('/users/account', { method: 'DELETE', token }),
+};
