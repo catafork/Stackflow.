@@ -70,4 +70,42 @@ export const apiService = {
     request(`/medical-reports/${encodeURIComponent(reportId)}`, { method: 'DELETE', token }),
   deleteAccountOnServer: (token) =>
     request('/users/account', { method: 'DELETE', token }),
+  getCallIceServers: (token) => request('/calls/ice-servers', { token }),
+  notifyIncomingCall: (token, payload) =>
+    request('/calls/notify', { method: 'POST', token, body: payload }),
+  cleanupCallSignaling: (token, callId) =>
+    request(`/calls/${encodeURIComponent(callId)}/cleanup`, { method: 'POST', token }),
+  listPharmacistMedicineLists: (token) => request('/pharmacist-lists', { token }),
+  createPharmacistMedicineList: (token, payload) =>
+    request('/pharmacist-lists', { method: 'POST', token, body: payload }),
+  updatePharmacistMedicineList: (token, listId, payload) =>
+    request(`/pharmacist-lists/${encodeURIComponent(listId)}`, {
+      method: 'PATCH',
+      token,
+      body: payload,
+    }),
+  deletePharmacistMedicineList: (token, listId) =>
+    request(`/pharmacist-lists/${encodeURIComponent(listId)}`, {
+      method: 'DELETE',
+      token,
+    }),
+  getPharmacistListShare: (token, listId) =>
+    request(`/pharmacist-lists/${encodeURIComponent(listId)}/share`, { token }),
+  generatePharmacistListShare: (token, listId, payload = {}) =>
+    request(`/pharmacist-lists/${encodeURIComponent(listId)}/share`, {
+      method: 'POST',
+      token,
+      body: payload,
+    }),
+  revokePharmacistListShare: (token, listId) =>
+    request(`/pharmacist-lists/${encodeURIComponent(listId)}/revoke`, {
+      method: 'POST',
+      token,
+    }),
+  resolveMedicineImportCode: (token, payload) =>
+    request('/pharmacist-lists/import/resolve', {
+      method: 'POST',
+      token,
+      body: payload,
+    }),
 };

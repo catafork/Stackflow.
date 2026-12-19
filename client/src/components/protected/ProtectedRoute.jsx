@@ -1,7 +1,8 @@
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { LogOut, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { logoutUser } from '../../services/authService';
+import { isNativeMobileApp, isPharmacistProfileTag } from '../../utils/platform';
 import { getDashboardPathForUser } from '../../utils/validation';
 import { AlertBanner } from '../common/AlertBanner';
 import { LoadingScreen } from '../common/LoadingScreen';
@@ -108,6 +109,52 @@ export function GuestOnlyRoute({ children }) {
     }
     const destination = getDashboardPathForUser(firebaseUser, userProfile);
     return <Navigate to={destination} replace />;
+  }
+
+  return children;
+}
+
+/**
+ * Web-Only guard for the Pharmacist Dashboard:
+ * - Strictly blocked and redirected inside Android APK / native mobile builds.
+ * - Requires the user's editable profile tag to be set to `pharmacist`.
+ * - Never grants access to any other user's medical records.
+ */
+export function PharmacistWebRoute({ children }) {
+  const { userProfile, loading } = useAuth();
+
+  if (isNativeMobileApp()) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (!isPharmacistProfileTag(userProfile)) {
+    return (
+      <div className="container">
+        <div className="card form-stack" style={{ maxWidth: '560px', margin: '2rem auto' }}>
+          <h1 className="card-title" style={{ marginBottom: 0 }}>
+            Pharmacist Dashboard (Web Only)
+          </h1>
+          <AlertBanner type="info">
+            The Pharmacist Dashboard is available on web browsers for accounts whose editable
+            profile tag is set to <strong>Pharmacist</strong>. Switching your profile tag only
+            enables creating and sharing your own medicine lists — it never grants access to another
+            user&apos;s private health records.
+          </AlertBanner>
+          <div className="flex-row" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Link to="/profile" className="btn btn-primary btn-sm">
+              Update Profile Tag
+            </Link>
+            <Link to="/dashboard" className="btn btn-secondary btn-sm">
+              Back to Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return children;

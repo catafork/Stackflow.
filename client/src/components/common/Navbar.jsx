@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  ClipboardList,
   Eye,
   Globe,
   Home,
@@ -22,6 +23,7 @@ import { useThrottledCallback } from '../../hooks/useDebounce';
 import { usePresenceHeartbeat, useUnreadMessagesBadge } from '../../hooks/useMessaging';
 import { getLocalizedProfileTagLabel } from '../../i18n/translations';
 import { logoutUser } from '../../services/authService';
+import { canAccessPharmacistDashboard } from '../../utils/platform';
 import { getDashboardPathForUser } from '../../utils/validation';
 import { NotificationPopover } from '../notifications/NotificationPopover';
 
@@ -94,6 +96,7 @@ export function Navbar() {
     userProfile?.profileTag || userProfile?.role,
     language
   );
+  const showWebPharmacistNav = canAccessPharmacistDashboard(userProfile);
 
   const handleToggleLanguage = () => {
     updateSettings({ language: language === 'ne' ? 'en' : 'ne' });
@@ -140,6 +143,12 @@ export function Navbar() {
                 <User size={16} />
                 <span>{t('nav.profile')}</span>
               </NavLink>
+              {showWebPharmacistNav && (
+                <NavLink to="/pharmacist" className="nav-link">
+                  <ClipboardList size={16} />
+                  <span>{t('nav.pharmacist')}</span>
+                </NavLink>
+              )}
             </nav>
           )}
 
@@ -199,6 +208,13 @@ export function Navbar() {
                           <User size={16} />
                           <span>{t('nav.profile')}</span>
                         </Link>
+
+                        {showWebPharmacistNav && (
+                          <Link to="/pharmacist" className="nav-dropdown-item" role="menuitem">
+                            <ClipboardList size={16} color="var(--primary)" />
+                            <span>{t('nav.pharmacistDashboard')}</span>
+                          </Link>
+                        )}
 
                         <Link to="/emergency" className="nav-dropdown-item" role="menuitem">
                           <PhoneCall size={16} color="var(--danger)" />

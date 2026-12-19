@@ -52,7 +52,7 @@ export const SIMPLIFIED_PERMISSION_GROUPS = [
   {
     id: 'messaging',
     label: 'Private Messaging',
-    description: 'Send and receive private real-time family messages.',
+    description: 'Send private messages, share one-time locations, and place voice or video calls.',
     keys: ['sendMessages'],
   },
   {

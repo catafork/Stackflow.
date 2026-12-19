@@ -28,6 +28,7 @@ export async function verifyFirebaseToken(req, res, next) {
     }
 
     const decoded = await verifyIdToken(token);
+    req.idToken = token;
     req.user = {
       uid: decoded.uid,
       email: decoded.email || '',

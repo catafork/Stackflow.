@@ -54,8 +54,10 @@ import {
   sendPasswordReset,
 } from '../../services/authService';
 import {
+  leaveConnectionAsGrantee,
   revokeOrDeclineConnection,
   updateConnectionPermissions,
+  upsertOwnerPermissionsForConnectedUser,
 } from '../../services/connectionService';
 import {
   getBrowserNotificationStatus,
@@ -72,6 +74,7 @@ import {
   ROUTINE_SLOTS,
   sanitizeRoutineTimes,
 } from '../../utils/routineTimes';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import {
   MISSED_WINDOW_OPTIONS,
   SNOOZE_DURATION_OPTIONS,
@@ -174,6 +177,15 @@ export function SettingsPage() {
     canRecord: false,
   });
   const { activeIncoming, activeOutgoing } = useConnections();
+  const connectedPeopleForPrivacy = useMemo(
+    () =>
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      }),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
+  );
   const { contacts: emergencyContacts } = useEmergencyContacts(
     firebaseUser?.uid || null,
     Boolean(firebaseUser?.uid)
@@ -558,14 +570,34 @@ export function SettingsPage() {
     }
   };
 
-  // --- Section 8: Privacy & Permissions ---
-  const handlePermissionChange = async (conn, nextPerms) => {
+  // --- Section 8: Privacy & Permissions (Equal for Patient, Family Member, and Pharmacist) ---
+  const handlePermissionChange = async (member, nextPerms) => {
     setError('');
     setSuccess('');
-    setBusyAction(`perm-${conn.id}`);
+    setBusyAction(`perm-${member.uid}`);
     try {
-      await updateConnectionPermissions(conn.id, nextPerms, conn);
-      setSuccess(`Updated permissions for ${conn.granteeName || 'connected user'}.`);
+      if (member.incomingConn) {
+        const id = member.incomingConn.id || member.incomingConn.accessId;
+        await updateConnectionPermissions(id, nextPerms, {
+          ...member.incomingConn,
+          ownerName: userProfile?.fullName || member.incomingConn.ownerName,
+        });
+      } else {
+        await upsertOwnerPermissionsForConnectedUser({
+          ownerUid: firebaseUser.uid,
+          ownerProfile: userProfile,
+          targetPerson: {
+            uid: member.uid,
+            name: member.name,
+            email: member.email,
+            photo: member.photo,
+            tag: member.tag,
+            relationship: member.relationship,
+          },
+          permissions: nextPerms,
+        });
+      }
+      setSuccess(`Updated permissions for ${member.name || 'connected user'}.`);
     } catch (err) {
       setError(err.message || 'Unable to update connection permissions.');
     } finally {
@@ -573,13 +605,26 @@ export function SettingsPage() {
     }
   };
 
-  const handleRevokeConnection = async (conn) => {
+  const handleRevokeConnection = async (member) => {
     setError('');
     setSuccess('');
-    setBusyAction(`revoke-${conn.id}`);
+    setBusyAction(`revoke-${member.uid}`);
     try {
-      await revokeOrDeclineConnection(conn.id, 'revoked', conn);
-      setSuccess(`Access immediately revoked for ${conn.granteeName || 'connected user'}.`);
+      if (member.incomingConn) {
+        await revokeOrDeclineConnection(
+          member.incomingConn.id || member.incomingConn.accessId,
+          'revoked',
+          member.incomingConn
+        );
+      }
+      if (member.outgoingConn) {
+        await leaveConnectionAsGrantee(
+          member.outgoingConn.id || member.outgoingConn.accessId,
+          member.outgoingConn,
+          'revoked'
+        );
+      }
+      setSuccess(`Access immediately revoked for ${member.name || 'connected user'}.`);
     } catch (err) {
       setError(err.message || 'Unable to revoke connection.');
     } finally {
@@ -1767,18 +1812,20 @@ export function SettingsPage() {
                   changed or revoked. Profile tags never grant access automatically.
                 </p>
 
-                {activeIncoming.length === 0 ? (
+                {connectedPeopleForPrivacy.length === 0 ? (
                   <div className="section-subcard text-sm text-muted">
-                    No one currently has access to your account. When you accept a connection on the{' '}
-                    <Link to="/connections">Family</Link> page, their permissions will appear here.
+                    No connected users yet. When you connect with someone on the{' '}
+                    <Link to="/connections">Family</Link> page, you can manage the permissions you
+                    grant them here.
                   </div>
                 ) : (
                   <div className="form-stack">
-                    {activeIncoming.map((conn) => {
-                      const isExpanded = expandedConnId === conn.id;
+                    {connectedPeopleForPrivacy.map((member) => {
+                      const isExpanded = expandedConnId === member.uid;
+                      const grantedCount = Object.values(member.grantedByMe || {}).filter(Boolean).length;
                       return (
                         <div
-                          key={conn.id}
+                          key={member.uid}
                           style={{
                             border: '1px solid var(--border-subtle)',
                             borderRadius: '16px',
@@ -1792,18 +1839,15 @@ export function SettingsPage() {
                           >
                             <div className="flex-row" style={{ gap: '0.75rem' }}>
                               <Avatar
-                                name={conn.granteeName || 'Connected User'}
-                                src={conn.granteePhoto}
+                                name={member.name || 'Connected User'}
+                                src={member.photo}
                                 size="sm"
                               />
                               <div>
-                                <strong>{conn.granteeName || 'Connected User'}</strong>
+                                <strong>{member.name || 'Connected User'}</strong>
                                 <div className="text-muted text-sm">
-                                  {getProfileTagLabel(conn.granteeProfileTag || conn.granteeRole)} ·{' '}
-                                  {
-                                    Object.values(conn.permissions || {}).filter(Boolean).length
-                                  }{' '}
-                                  permissions granted
+                                  {getProfileTagLabel(member.tag)} · {grantedCount} permissions
+                                  granted by you
                                 </div>
                               </div>
                             </div>
@@ -1813,7 +1857,7 @@ export function SettingsPage() {
                                 type="button"
                                 className="btn btn-secondary btn-xs"
                                 onClick={() =>
-                                  setExpandedConnId(isExpanded ? '' : conn.id)
+                                  setExpandedConnId(isExpanded ? '' : member.uid)
                                 }
                               >
                                 {isExpanded ? 'Hide Permissions' : 'Edit Permissions'}
@@ -1821,8 +1865,8 @@ export function SettingsPage() {
                               <button
                                 type="button"
                                 className="btn btn-danger-outline btn-xs"
-                                disabled={busyAction === `revoke-${conn.id}`}
-                                onClick={() => handleRevokeConnection(conn)}
+                                disabled={busyAction === `revoke-${member.uid}`}
+                                onClick={() => handleRevokeConnection(member)}
                               >
                                 Revoke Access
                               </button>
@@ -1832,11 +1876,11 @@ export function SettingsPage() {
                           {isExpanded && (
                             <div style={{ marginTop: '1rem' }}>
                               <PermissionMatrix
-                                permissions={conn.permissions}
+                                permissions={member.grantedByMe}
                                 editable
-                                disabled={busyAction === `perm-${conn.id}`}
+                                disabled={busyAction === `perm-${member.uid}`}
                                 onChange={(nextPerms) =>
-                                  handlePermissionChange(conn, nextPerms)
+                                  handlePermissionChange(member, nextPerms)
                                 }
                               />
                             </div>

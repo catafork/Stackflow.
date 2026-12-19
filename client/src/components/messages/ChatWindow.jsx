@@ -10,6 +10,7 @@ import {
   ExternalLink,
   History,
   Lock,
+  MapPin,
   MessageSquare,
   Pill,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useOptionalCall } from '../../context/CallContext';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useThrottledCallback } from '../../hooks/useDebounce';
 import { AlertBanner } from '../common/AlertBanner';
@@ -29,7 +31,10 @@ import {
   MAX_MESSAGE_LENGTH,
 } from '../../utils/messageValidation';
 import { getProfileTagLabel } from '../../utils/validation';
+import { LocationMessageCard } from './LocationMessageCard';
+import { LocationShareModal } from './LocationShareModal';
 import { MedicineUpdateComposer } from './MedicineUpdateComposer';
+import { UnifiedCallButton } from './UnifiedCallButton';
 
 function getInitials(name = 'U') {
   return String(name)
@@ -53,12 +58,15 @@ export const ChatWindow = memo(function ChatWindow({
   onSendMessage,
   onRetryMessage,
   onBackMobile,
+  onStartCall = null,
 }) {
   const { t } = usePreferences();
+  const callCtx = useOptionalCall();
   const [draftText, setDraftText] = useState('');
   const [messageType, setMessageType] = useState('text');
   const [medicineContext, setMedicineContext] = useState(null);
   const [showMedHelper, setShowMedHelper] = useState(false);
+  const [showLocationModal, setShowLocationModal] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [isNearBottom, setIsNearBottom] = useState(true);
@@ -90,6 +98,7 @@ export const ChatWindow = memo(function ChatWindow({
     setMessageType('text');
     setMedicineContext(null);
     setShowMedHelper(false);
+    setShowLocationModal(false);
     setSendError('');
     setIsNearBottom(true);
     prevMsgCountRef.current = 0;
@@ -160,6 +169,36 @@ export const ChatWindow = memo(function ChatWindow({
       e.preventDefault();
       handleSubmit();
     }
+  };
+
+  const handleStartCall = (callType) => {
+    if (!canMessage) return;
+    setSendError('');
+    if (onStartCall) {
+      onStartCall(callType);
+      return;
+    }
+    callCtx?.startCall({
+      peerContact: selectedContact,
+      callType,
+    });
+  };
+
+  const handleConfirmLocationShare = async (locData) => {
+    if (!canMessage || !locData) return;
+    setSendError('');
+    await onSendMessage({
+      text: locData.note || '',
+      messageType: 'location',
+      medicineContext: null,
+      location: {
+        latitude: locData.latitude,
+        longitude: locData.longitude,
+        mapsUrl: locData.mapsUrl,
+        accuracyMeters: locData.accuracyMeters,
+        label: locData.label,
+      },
+    });
   };
 
   return (
@@ -325,23 +364,33 @@ export const ChatWindow = memo(function ChatWindow({
                             </div>
                           )}
 
-                          {typeBadge && (
-                            <div className={`chat-msg-tag type-${msg.messageType}`}>
-                              <Pill size={12} />
-                              <span>{typeBadge}</span>
-                            </div>
-                          )}
-
-                          {msg.medicineContext?.medicineName && (
-                            <div className="chat-med-context">
-                              <strong>{msg.medicineContext.medicineName}</strong>
-                              {msg.medicineContext.scheduledTime && (
-                                <span> · {msg.medicineContext.scheduledTime}</span>
+                          {msg.messageType === 'location' && msg.location ? (
+                            <LocationMessageCard
+                              location={msg.location}
+                              text={msg.text}
+                              isMine={isMine}
+                            />
+                          ) : (
+                            <>
+                              {typeBadge && (
+                                <div className={`chat-msg-tag type-${msg.messageType}`}>
+                                  <Pill size={12} />
+                                  <span>{typeBadge}</span>
+                                </div>
                               )}
-                            </div>
-                          )}
 
-                          <div className="chat-bubble-text">{msg.text}</div>
+                              {msg.medicineContext?.medicineName && (
+                                <div className="chat-med-context">
+                                  <strong>{msg.medicineContext.medicineName}</strong>
+                                  {msg.medicineContext.scheduledTime && (
+                                    <span> · {msg.medicineContext.scheduledTime}</span>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="chat-bubble-text">{msg.text}</div>
+                            </>
+                          )}
 
                           <div className="chat-bubble-meta">
                             <span>{timeStr}</span>
@@ -431,6 +480,14 @@ export const ChatWindow = memo(function ChatWindow({
             />
           </Modal>
 
+          {/* One-Time Google Maps Location Share Modal */}
+          <LocationShareModal
+            open={showLocationModal}
+            peerName={selectedContact.name}
+            onClose={() => setShowLocationModal(false)}
+            onConfirmShare={handleConfirmLocationShare}
+          />
+
           {/* Composer */}
           <form className="chat-composer" onSubmit={handleSubmit}>
             {(messageType !== 'text' || medicineContext) && (
@@ -459,7 +516,18 @@ export const ChatWindow = memo(function ChatWindow({
             <div className="chat-composer-row">
               <button
                 type="button"
-                className={`btn btn-secondary btn-sm ${showMedHelper ? 'active' : ''}`}
+                className={`btn btn-secondary chat-composer-icon-btn ${showLocationModal ? 'active' : ''}`}
+                onClick={() => setShowLocationModal(true)}
+                disabled={sending}
+                title={t('location.shareButtonTitle')}
+                aria-label={t('location.shareButtonLabel')}
+              >
+                <MapPin size={17} />
+              </button>
+
+              <button
+                type="button"
+                className={`btn btn-secondary btn-sm chat-med-btn ${showMedHelper ? 'active' : ''}`}
                 onClick={() => setShowMedHelper((v) => !v)}
                 title="Compose a medicine reminder or schedule update"
                 aria-expanded={showMedHelper}
@@ -480,14 +548,21 @@ export const ChatWindow = memo(function ChatWindow({
                 disabled={sending}
               />
 
+              <UnifiedCallButton
+                disabled={sending || !isOnline}
+                peerName={selectedContact.name}
+                onSelectVoiceCall={() => handleStartCall('voice')}
+                onSelectVideoCall={() => handleStartCall('video')}
+              />
+
               <button
                 type="submit"
-                className="btn btn-primary"
+                className="btn btn-primary chat-send-btn"
                 disabled={!draftText.trim() || sending}
                 aria-label="Send message"
               >
                 <Send size={15} />
-                <span>Send</span>
+                <span className="chat-hide-xs">Send</span>
               </button>
             </div>
 

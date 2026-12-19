@@ -6,6 +6,7 @@ import {
   Lock,
   Pill,
   Plus,
+  QrCode,
   Search,
   Sparkles,
   Trash2,
@@ -20,6 +21,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { AiMedicineEntryPanel } from '../../components/medicines/AiMedicineEntryPanel';
 import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
 import { MedicineForm } from '../../components/medicines/MedicineForm';
+import { MedicineImportModal } from '../../components/medicines/MedicineImportModal';
 import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
@@ -48,7 +50,7 @@ import { matchRoutineSlotLabel } from '../../utils/routineTimes';
  * user's medicines according to the exact permissions that user granted them.
  */
 export function MedicinesHubPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
   const { routineTimes, t } = usePreferences();
   const { activeIncoming, activeOutgoing, loading: connectionsLoading } = useConnections();
@@ -56,8 +58,17 @@ export function MedicinesHubPage() {
     useMedicineDeletionRequests();
 
   const requestedOwner = searchParams.get('ownerId') || '';
+  const urlImportToken = searchParams.get('importToken') || '';
+  const urlImportCode = searchParams.get('importCode') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | 'schedule' | 'status' | 'delete'
+  const [importModalOpen, setImportModalOpen] = useState(
+    Boolean(urlImportToken || urlImportCode)
+  );
+  const [importLaunchParams, setImportLaunchParams] = useState({
+    token: urlImportToken,
+    code: urlImportCode,
+  });
   const [showHubAiEntry, setShowHubAiEntry] = useState(false);
   const [hubAiPrefill, setHubAiPrefill] = useState(null);
   const [activeMedicine, setActiveMedicine] = useState(null);
@@ -84,6 +95,14 @@ export function MedicinesHubPage() {
     const match = accessibleFamily.find((m) => m.uid === requestedOwner);
     if (match) setSelectedOwnerId(requestedOwner);
   }, [requestedOwner, accessibleFamily]);
+
+  // Auto-open Medicine Import Modal whenever user opens a scanned QR link (?importToken=...)
+  useEffect(() => {
+    if (!urlImportToken && !urlImportCode) return;
+    setSelectedOwnerId('self');
+    setImportLaunchParams({ token: urlImportToken, code: urlImportCode });
+    setImportModalOpen(true);
+  }, [urlImportToken, urlImportCode]);
 
   // Immediately revoke view if the connected owner turns off "Show my Medicines"
   useEffect(() => {
@@ -333,13 +352,25 @@ export function MedicinesHubPage() {
           <p className="page-subtitle">{t('medicines.subtitle')}</p>
         </div>
 
-        <div className="flex-row">
+        <div className="flex-row" style={{ flexWrap: 'wrap' }}>
           <Link to="/refills" className="btn btn-secondary btn-sm">
             {t('nav.refills')}
           </Link>
           <Link to="/reminders" className="btn btn-secondary btn-sm">
             {t('nav.reminders')}
           </Link>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setSelectedOwnerId('self');
+              setImportLaunchParams({ token: '', code: '' });
+              setImportModalOpen(true);
+            }}
+          >
+            <QrCode size={16} />
+            <span>{t('import.importMedicinesBtn')}</span>
+          </button>
           {canEditCurrent && (
             <button
               type="button"
@@ -963,6 +994,30 @@ export function MedicinesHubPage() {
           </div>
         )}
       </Modal>
+
+      {/* QR Code & 6-Digit Code Medicine Import Modal (Works on Web & APK) */}
+      <MedicineImportModal
+        open={importModalOpen}
+        initialToken={importLaunchParams.token}
+        initialCode={importLaunchParams.code}
+        onClose={() => {
+          setImportModalOpen(false);
+          setImportLaunchParams({ token: '', code: '' });
+          if (searchParams.has('importToken') || searchParams.has('importCode')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('importToken');
+            next.delete('importCode');
+            setSearchParams(next, { replace: true });
+          }
+        }}
+        onImported={({ addedCount }) => {
+          refresh();
+          refreshSchedules();
+          if (addedCount > 0) {
+            setNotice(`Imported ${addedCount} confirmed medicine(s) into your account.`);
+          }
+        }}
+      />
     </div>
   );
 }

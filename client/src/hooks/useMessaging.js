@@ -444,7 +444,13 @@ export function useConversationThread({ currentUid, currentProfile, selectedCont
   }, [conversationId, loadingOlder]);
 
   const sendMessage = useCallback(
-    async ({ text, messageType = 'text', medicineContext = null, retryMessageId = null }) => {
+    async ({
+      text,
+      messageType = 'text',
+      medicineContext = null,
+      location = null,
+      retryMessageId = null,
+    }) => {
       if (!currentUid || !peerUid || !canMessage) {
         throw new Error('Messaging permission is required to send messages.');
       }
@@ -456,9 +462,14 @@ export function useConversationThread({ currentUid, currentProfile, selectedCont
         senderId: currentUid,
         senderName: currentProfile?.fullName || 'You',
         recipientId: peerUid,
-        text: String(text || '').trim(),
+        text:
+          String(text || '').trim() ||
+          (messageType === 'location' && location
+            ? `Shared current location (${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)})`
+            : ''),
         messageType,
         medicineContext,
+        location,
         read: false,
         readAt: null,
         clientCreatedAtMs: Date.now(),
@@ -486,6 +497,7 @@ export function useConversationThread({ currentUid, currentProfile, selectedCont
           text,
           messageType,
           medicineContext,
+          location,
           existingMessageId: messageId,
         });
         setOptimisticMessages((prev) =>
@@ -518,6 +530,7 @@ export function useConversationThread({ currentUid, currentProfile, selectedCont
         text: failedMsg.text,
         messageType: failedMsg.messageType,
         medicineContext: failedMsg.medicineContext,
+        location: failedMsg.location || null,
         retryMessageId: failedMsg.messageId,
       });
     },
