@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Bell,
   ChevronDown,
   Eye,
   HeartPulse,
@@ -16,13 +15,12 @@ import {
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { usePresenceHeartbeat, useUnreadMessagesBadge } from '../../hooks/useMessaging';
-import { useNotifications } from '../../hooks/useNotifications';
 import { logoutUser } from '../../services/authService';
 import { getDashboardPathForUser, getProfileTagLabel } from '../../utils/validation';
+import { NotificationPopover } from '../notifications/NotificationPopover';
 
 export function Navbar() {
   const { firebaseUser, userProfile, accessibility, toggleAccessibility } = useAuth();
-  const { unreadCount } = useNotifications();
   const unreadMessages = useUnreadMessagesBadge();
   const navigate = useNavigate();
   const location = useLocation();
@@ -125,21 +123,7 @@ export function Navbar() {
 
           {/* Right Clean Utility Controls */}
           <div className="flex-row" style={{ gap: '0.55rem' }}>
-            {canNavigateApp && (
-              <NavLink
-                to="/notifications"
-                className="notif-bell-icon-btn"
-                aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
-                title="Notifications"
-              >
-                <Bell size={19} />
-                {unreadCount > 0 && (
-                  <span className="unread-badge-red">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-              </NavLink>
-            )}
+            {canNavigateApp && <NotificationPopover />}
 
             <div className="nav-utilities">
               {firebaseUser ? (

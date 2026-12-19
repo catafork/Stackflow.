@@ -284,28 +284,21 @@ export function ReportsPage() {
 
   return (
     <div className="container">
-      <div className="page-header">
-        <div>
-          <div className="flex-row" style={{ gap: '0.55rem' }}>
-            <BarChart3 size={25} color="var(--primary)" />
-            <h1 className="page-title">Reports &amp; Analytics</h1>
-          </div>
-          <p className="page-subtitle">
-            Real-time medicine adherence statistics, Daily/Weekly/Monthly reports, visual charts,
-            and authorized family/caregiver monitoring.
-          </p>
+      <div className="home-greeting" style={{ marginBottom: '0.85rem' }}>
+        <div className="flex-row" style={{ gap: '0.5rem' }}>
+          <h1>Reports</h1>
         </div>
 
-        <div className="flex-row">
+        <div className="flex-row" style={{ gap: '0.45rem' }}>
           {canExport && activeTab !== 'connected' ? (
             <>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportCsv}>
                 <Download size={15} />
-                <span>Export CSV</span>
+                <span>CSV</span>
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportPdf}>
                 <Printer size={15} />
-                <span>Print / PDF</span>
+                <span>PDF</span>
               </button>
             </>
           ) : (
@@ -323,9 +316,9 @@ export function ReportsPage() {
         </div>
       </div>
 
-      {/* Workspace Switcher */}
-      {activeTab !== 'connected' && (
-        <div className="workspace-switcher" role="group" aria-label="Choose report profile">
+      {/* Show Profile Switcher only when connected profiles exist */}
+      {activeTab !== 'connected' && accessibleConnections.length > 0 && (
+        <div className="workspace-switcher" style={{ marginBottom: '0.85rem', padding: '0.6rem 0.85rem' }} role="group" aria-label="Choose report profile">
           <span className="text-sm text-muted" style={{ fontWeight: 600 }}>
             Profile:
           </span>
@@ -334,8 +327,8 @@ export function ReportsPage() {
             className={`tag-pill-btn ${isOwnWorkspace ? 'active' : ''}`}
             onClick={() => setSelectedOwnerId('self')}
           >
-            <User size={15} />
-            <span>{userProfile?.fullName || 'My Analytics'} (Me)</span>
+            <User size={14} />
+            <span>Myself</span>
           </button>
 
           {accessibleConnections.map((conn) => {
@@ -347,7 +340,7 @@ export function ReportsPage() {
                 className={`tag-pill-btn ${selectedOwnerId === ownerId ? 'active' : ''}`}
                 onClick={() => setSelectedOwnerId(ownerId)}
               >
-                <Users size={15} />
+                <Users size={14} />
                 <span>{conn.ownerName || 'Connected User'}</span>
               </button>
             );
@@ -366,8 +359,8 @@ export function ReportsPage() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="mb-2">
+      {/* Clean Compact Navigation Tabs */}
+      <div style={{ marginBottom: '1rem' }}>
         <div className="reminder-tabs" role="tablist">
           <button
             type="button"
@@ -377,7 +370,7 @@ export function ReportsPage() {
             onClick={() => setActiveTab('overview')}
           >
             <BarChart3 size={15} />
-            <span>Analytics Overview</span>
+            <span>Overview</span>
           </button>
           <button
             type="button"
@@ -387,7 +380,7 @@ export function ReportsPage() {
             onClick={() => setActiveTab('daily')}
           >
             <FileText size={15} />
-            <span>Daily Report</span>
+            <span>Daily</span>
           </button>
           <button
             type="button"
@@ -397,7 +390,7 @@ export function ReportsPage() {
             onClick={() => setActiveTab('weekly')}
           >
             <Activity size={15} />
-            <span>Weekly Report</span>
+            <span>Weekly</span>
           </button>
           <button
             type="button"
@@ -407,7 +400,7 @@ export function ReportsPage() {
             onClick={() => setActiveTab('monthly')}
           >
             <Calendar size={15} />
-            <span>Monthly Report</span>
+            <span>Monthly</span>
           </button>
           <button
             type="button"
@@ -417,7 +410,7 @@ export function ReportsPage() {
             onClick={() => setActiveTab('connected')}
           >
             <Users size={15} />
-            <span>Connected Users Overview ({activeOutgoing.length})</span>
+            <span>Family ({activeOutgoing.length})</span>
           </button>
         </div>
       </div>
@@ -434,10 +427,11 @@ export function ReportsPage() {
         </div>
       )}
 
-      {/* TAB 1: ANALYTICS OVERVIEW */}
+      {/* TAB 1: ANALYTICS OVERVIEW — GRAPHICAL PRESENTATION ON TOP */}
       {activeTab === 'overview' && (canViewAdherence || canViewHistory) && (
         <div className="form-stack">
-          <div className="card">
+          {/* Compact Period Filter directly above charts */}
+          <div className="card" style={{ padding: '0.85rem 1.05rem' }}>
             <DateRangeFilter
               preset={rangePreset}
               customStart={customStart}
@@ -451,13 +445,89 @@ export function ReportsPage() {
             />
           </div>
 
-          <AlertBanner type="info">
-            <strong>Informational Tracking Metrics Only:</strong> Adherence Percentage = (Taken
-            Reminders ÷ Eligible Scheduled Reminders) × 100, excluding cancelled, invalid, and
-            future unelapsed doses. These metrics are not a medical diagnosis.
-          </AlertBanner>
+          {/* 1. PRIMARY CHARTS FIRST (Visible immediately at top on PC & Mobile) */}
+          {loading ? (
+            <div className="card text-muted text-sm">Loading visual charts...</div>
+          ) : (
+            <>
+              <div className="dashboard-grid">
+                <div className="card">
+                  <div className="card-top">
+                    <div>
+                      <h2 className="card-title">Taken vs. Skipped vs. Missed</h2>
+                      <p className="card-subtitle">
+                        Dose distribution ({resolvedRange.startDate} to {resolvedRange.endDate})
+                      </p>
+                    </div>
+                  </div>
+                  <TakenSkippedMissedDoughnut
+                    taken={analytics.doughnut.taken}
+                    skipped={analytics.doughnut.skipped}
+                    missed={analytics.doughnut.missed}
+                    completionPercent={analytics.summary.completionPercent}
+                  />
+                </div>
 
-          {/* 8 KPI Cards */}
+                <div className="card">
+                  <div className="card-top">
+                    <div>
+                      <h2 className="card-title">Adherence Trend (%)</h2>
+                      <p className="card-subtitle">
+                        Daily completion percentage across eligible days
+                      </p>
+                    </div>
+                  </div>
+                  <AdherenceTrendLineChart dailySeries={analytics.dailySeries} />
+                </div>
+              </div>
+
+              <div className="dashboard-grid">
+                <div className="card">
+                  <div className="card-top">
+                    <div>
+                      <h2 className="card-title">Daily Medicine Activity</h2>
+                      <p className="card-subtitle">Tap any bar to open that day&apos;s report</p>
+                    </div>
+                  </div>
+                  <DailyActivityBarChart
+                    dailySeries={analytics.dailySeries}
+                    onSelectDate={(d) => {
+                      setDailyDate(d);
+                      setActiveTab('daily');
+                    }}
+                  />
+                </div>
+
+                <div className="card">
+                  <div className="card-top">
+                    <div>
+                      <h2 className="card-title">Refill Status Overview</h2>
+                      <p className="card-subtitle">Current stock status across tracked medicines</p>
+                    </div>
+                  </div>
+                  {canViewRefills ? (
+                    <RefillStatusChart refillCounts={analytics.refillCounts} />
+                  ) : (
+                    <div className="chart-empty">
+                      Refill inventory access is not granted for this connected profile.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="card-top">
+                  <div>
+                    <h2 className="card-title">Medicine-Wise Comparison</h2>
+                    <p className="card-subtitle">Completion rate per medicine</p>
+                  </div>
+                </div>
+                <MedicineComparisonChart medicineBreakdown={analytics.medicineBreakdown} />
+              </div>
+            </>
+          )}
+
+          {/* 2. SUMMARY STATS BELOW CHARTS */}
           <div className="stats-grid">
             <div className="stat-card">
               <div>
@@ -468,7 +538,7 @@ export function ReportsPage() {
                     : `${analytics.summary.completionPercent}%`}
                 </div>
               </div>
-              <BarChart3 size={22} color="#0f766e" />
+              <BarChart3 size={22} color="var(--primary)" />
             </div>
             <div className="stat-card">
               <div>
@@ -511,7 +581,7 @@ export function ReportsPage() {
                 <div className="stat-label">Active Medicines</div>
                 <div className="stat-value">{analytics.medicineCounts.active}</div>
               </div>
-              <Pill size={22} color="#0f766e" />
+              <Pill size={22} color="var(--accent-teal)" />
             </div>
             <div className="stat-card">
               <div>
@@ -530,97 +600,16 @@ export function ReportsPage() {
             </div>
           </div>
 
-          {loading ? (
-            <div className="card text-muted text-sm">Loading analytics charts...</div>
-          ) : (
-            <>
-              <div className="dashboard-grid">
-                <div className="card">
-                  <div className="card-top">
-                    <div>
-                      <h2 className="card-title">Taken vs. Skipped vs. Missed</h2>
-                      <p className="card-subtitle">
-                        Distribution of resolved doses in selected date range.
-                      </p>
-                    </div>
-                  </div>
-                  <TakenSkippedMissedDoughnut
-                    taken={analytics.doughnut.taken}
-                    skipped={analytics.doughnut.skipped}
-                    missed={analytics.doughnut.missed}
-                    completionPercent={analytics.summary.completionPercent}
-                  />
-                </div>
-
-                <div className="card">
-                  <div className="card-top">
-                    <div>
-                      <h2 className="card-title">Refill Status Overview</h2>
-                      <p className="card-subtitle">
-                        Current supply classification across tracked medicines.
-                      </p>
-                    </div>
-                  </div>
-                  {canViewRefills ? (
-                    <RefillStatusChart refillCounts={analytics.refillCounts} />
-                  ) : (
-                    <div className="chart-empty">
-                      Refill inventory access is not granted for this connected profile.
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                <div className="card">
-                  <div className="card-top">
-                    <div>
-                      <h2 className="card-title">Daily Medicine Activity</h2>
-                      <p className="card-subtitle">Click any bar to inspect that day&apos;s report.</p>
-                    </div>
-                  </div>
-                  <DailyActivityBarChart
-                    dailySeries={analytics.dailySeries}
-                    onSelectDate={(d) => {
-                      setDailyDate(d);
-                      setActiveTab('daily');
-                    }}
-                  />
-                </div>
-
-                <div className="card">
-                  <div className="card-top">
-                    <div>
-                      <h2 className="card-title">Adherence Trend (%)</h2>
-                      <p className="card-subtitle">
-                        Daily completion percentage across days with eligible reminders.
-                      </p>
-                    </div>
-                  </div>
-                  <AdherenceTrendLineChart dailySeries={analytics.dailySeries} />
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="card-top">
-                  <div>
-                    <h2 className="card-title">Medicine-Wise Activity Comparison</h2>
-                    <p className="card-subtitle">
-                      Individual medicine performance across the selected timeframe.
-                    </p>
-                  </div>
-                </div>
-                <MedicineComparisonChart medicineBreakdown={analytics.medicineBreakdown} />
-              </div>
-            </>
-          )}
+          <p className="text-muted text-sm" style={{ margin: '0.25rem 0 0', textAlign: 'center' }}>
+            Tracking metrics only (Taken ÷ Eligible Scheduled × 100) — not a medical diagnosis.
+          </p>
         </div>
       )}
 
-      {/* TAB 2: DAILY REPORT */}
+      {/* TAB 2: DAILY REPORT — CHART FIRST */}
       {activeTab === 'daily' && (canViewAdherence || canViewHistory) && (
         <div className="form-stack">
-          <div className="card">
+          <div className="card" style={{ padding: '0.85rem 1.05rem' }}>
             <div className="flex-between" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
               <div className="flex-row">
                 <button
@@ -629,7 +618,7 @@ export function ReportsPage() {
                   onClick={() => setDailyDate(addDaysToIsoDate(activeDailyDate, -1))}
                 >
                   <ChevronLeft size={15} />
-                  <span>Previous Day</span>
+                  <span>Prev</span>
                 </button>
                 <input
                   type="date"
@@ -643,7 +632,7 @@ export function ReportsPage() {
                   className="btn btn-secondary btn-sm"
                   onClick={() => setDailyDate(addDaysToIsoDate(activeDailyDate, 1))}
                 >
-                  <span>Next Day</span>
+                  <span>Next</span>
                   <ChevronRight size={15} />
                 </button>
               </div>
@@ -654,6 +643,17 @@ export function ReportsPage() {
                   : `${dailyReport.stats.completionPercent}%`}
               </strong>
             </div>
+          </div>
+
+          {/* Visual Chart First on Daily Tab */}
+          <div className="card">
+            <h2 className="card-title mb-1">Daily Breakdown ({activeDailyDate})</h2>
+            <TakenSkippedMissedDoughnut
+              taken={dailyReport.stats.taken}
+              skipped={dailyReport.stats.skipped}
+              missed={dailyReport.stats.missed}
+              completionPercent={dailyReport.stats.completionPercent}
+            />
           </div>
 
           <div className="stats-grid">
@@ -804,10 +804,10 @@ export function ReportsPage() {
         </div>
       )}
 
-      {/* TAB 4: MONTHLY REPORT */}
+      {/* TAB 4: MONTHLY REPORT — GRAPHS FIRST */}
       {activeTab === 'monthly' && (canViewAdherence || canViewHistory) && (
         <div className="form-stack">
-          <div className="card">
+          <div className="card" style={{ padding: '0.85rem 1.05rem' }}>
             <div className="flex-between" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
               <div className="flex-row">
                 <button
@@ -816,7 +816,7 @@ export function ReportsPage() {
                   onClick={() => shiftMonth(-1)}
                 >
                   <ChevronLeft size={15} />
-                  <span>Previous Month</span>
+                  <span>Prev</span>
                 </button>
                 <strong>{monthLabel}</strong>
                 <button
@@ -824,7 +824,7 @@ export function ReportsPage() {
                   className="btn btn-secondary btn-sm"
                   onClick={() => shiftMonth(1)}
                 >
-                  <span>Next Month</span>
+                  <span>Next</span>
                   <ChevronRight size={15} />
                 </button>
               </div>
@@ -837,42 +837,27 @@ export function ReportsPage() {
             </div>
           </div>
 
-          <div className="stats-grid">
-            <div className="stat-card">
-              <div>
-                <div className="stat-label">Scheduled</div>
-                <div className="stat-value">{monthlyReport.stats.totalScheduled}</div>
-              </div>
+          {/* Visual Monthly Charts on Top */}
+          <div className="dashboard-grid">
+            <div className="card">
+              <h2 className="card-title mb-1">Monthly Completion Trend</h2>
+              <AdherenceTrendLineChart dailySeries={monthlyDailySeries} />
             </div>
-            <div className="stat-card">
-              <div>
-                <div className="stat-label">Taken</div>
-                <div className="stat-value" style={{ color: '#15803d' }}>
-                  {monthlyReport.stats.taken}
-                </div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div>
-                <div className="stat-label">Skipped</div>
-                <div className="stat-value" style={{ color: '#b45309' }}>
-                  {monthlyReport.stats.skipped}
-                </div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div>
-                <div className="stat-label">Missed</div>
-                <div className="stat-value" style={{ color: '#b91c1c' }}>
-                  {monthlyReport.stats.missed}
-                </div>
-              </div>
+
+            <div className="card">
+              <h2 className="card-title mb-1">Taken vs. Skipped vs. Missed</h2>
+              <TakenSkippedMissedDoughnut
+                taken={monthlyReport.stats.taken}
+                skipped={monthlyReport.stats.skipped}
+                missed={monthlyReport.stats.missed}
+                completionPercent={monthlyReport.stats.completionPercent}
+              />
             </div>
           </div>
 
           <div className="card">
             <h2 className="card-title mb-1">Monthly Calendar Overview ({monthLabel})</h2>
-            <p className="card-subtitle mb-1">Click any day to open its Daily Report.</p>
+            <p className="card-subtitle mb-1">Tap any day to open its Daily Report.</p>
             <div className="calendar-grid-7">
               {WEEKDAY_HEADERS.map((wd) => (
                 <div key={wd} className="calendar-weekday-head">
@@ -911,15 +896,41 @@ export function ReportsPage() {
             </div>
           </div>
 
-          <div className="dashboard-grid">
-            <div className="card">
-              <h2 className="card-title mb-1">Monthly Completion Trend</h2>
-              <AdherenceTrendLineChart dailySeries={monthlyDailySeries} />
-            </div>
+          <div className="card">
+            <h2 className="card-title mb-1">Medicine-Specific Monthly Stats</h2>
+            <MedicineComparisonChart medicineBreakdown={monthlyReport.medicineBreakdown} />
+          </div>
 
-            <div className="card">
-              <h2 className="card-title mb-1">Medicine-Specific Monthly Stats</h2>
-              <MedicineComparisonChart medicineBreakdown={monthlyReport.medicineBreakdown} />
+          <div className="stats-grid">
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Scheduled</div>
+                <div className="stat-value">{monthlyReport.stats.totalScheduled}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Taken</div>
+                <div className="stat-value" style={{ color: '#15803d' }}>
+                  {monthlyReport.stats.taken}
+                </div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Skipped</div>
+                <div className="stat-value" style={{ color: '#b45309' }}>
+                  {monthlyReport.stats.skipped}
+                </div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Missed</div>
+                <div className="stat-value" style={{ color: '#b91c1c' }}>
+                  {monthlyReport.stats.missed}
+                </div>
+              </div>
             </div>
           </div>
         </div>
