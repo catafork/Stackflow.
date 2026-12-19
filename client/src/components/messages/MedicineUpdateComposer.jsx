@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, CalendarClock, Pill, ShieldAlert, X } from 'lucide-react';
+import { Bell, CalendarClock, Pill, ShieldAlert } from 'lucide-react';
 import { subscribeToPatientMedicines } from '../../services/medicineService';
 import { buildMedicineUpdateTemplate } from '../../utils/messageValidation';
 
@@ -101,44 +101,34 @@ export function MedicineUpdateComposer({
   };
 
   return (
-    <div className="medicine-composer-panel" role="region" aria-label="Medicine update helper">
-      <div className="flex-between" style={{ marginBottom: '0.6rem' }}>
-        <div className="flex-row" style={{ gap: '0.4rem' }}>
-          <Pill size={16} color="#0f766e" />
-          <strong style={{ fontSize: '0.9rem' }}>Attach Medicine Care Update</strong>
+    <div className="form-stack" role="region" aria-label="Medicine update helper">
+      <div>
+        <div className="label" style={{ marginBottom: '0.45rem' }}>
+          Update Type
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onClose}
-          aria-label="Close medicine update helper"
-        >
-          <X size={15} />
-        </button>
+        <div className="medicine-type-pills">
+          {UPDATE_OPTIONS.map((opt) => {
+            const Icon = opt.icon;
+            const active = selectedType === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                className={`tag-pill-btn ${active ? 'active' : ''}`}
+                style={{ fontSize: '0.84rem', padding: '0.4rem 0.78rem' }}
+                onClick={() => setSelectedType(opt.value)}
+              >
+                <Icon size={14} />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="medicine-type-pills mb-1">
-        {UPDATE_OPTIONS.map((opt) => {
-          const Icon = opt.icon;
-          const active = selectedType === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              className={`tag-pill-btn ${active ? 'active' : ''}`}
-              style={{ fontSize: '0.8rem', padding: '0.32rem 0.65rem' }}
-              onClick={() => setSelectedType(opt.value)}
-            >
-              <Icon size={13} />
-              <span>{opt.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="form-grid-2" style={{ gap: '0.6rem', marginBottom: '0.6rem' }}>
+      <div className="form-grid-2">
         <div>
-          <label className="label" htmlFor="chat-med-select" style={{ fontSize: '0.78rem' }}>
+          <label className="label" htmlFor="chat-med-select">
             Medicine (Optional)
           </label>
           <select
@@ -156,7 +146,7 @@ export function MedicineUpdateComposer({
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="chat-med-time" style={{ fontSize: '0.78rem' }}>
+          <label className="label" htmlFor="chat-med-time">
             Scheduled Time (Optional)
           </label>
           <input
@@ -171,11 +161,16 @@ export function MedicineUpdateComposer({
         </div>
       </div>
 
-      <div className="flex-between" style={{ gap: '0.5rem' }}>
-        <span className="text-muted" style={{ fontSize: '0.75rem' }}>
-          Only the draft text &amp; medicine label you review are sent. Prescriptions are never shared automatically.
-        </span>
-        <button type="button" className="btn btn-primary btn-sm" onClick={handleInsert}>
+      <p className="text-muted text-sm" style={{ margin: 0 }}>
+        Only the draft text and medicine label you review will be sent. Prescriptions and clinical
+        records are never shared automatically.
+      </p>
+
+      <div className="form-actions">
+        <button type="button" className="btn btn-secondary" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" onClick={handleInsert}>
           Insert Draft
         </button>
       </div>

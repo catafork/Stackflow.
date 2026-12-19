@@ -1737,8 +1737,7 @@ code {
 .chat-shell {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  min-height: 620px;
-  max-height: calc(100vh - 230px);
+  height: clamp(440px, calc(100vh - 175px), 720px);
   background: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
@@ -2939,8 +2938,8 @@ code {
 @media (max-width: 860px) {
   .chat-shell {
     grid-template-columns: 1fr;
-    max-height: none;
-    min-height: 540px;
+    height: calc(100dvh - 195px);
+    min-height: 420px;
   }
 
   .chat-shell:not(.mobile-thread-open) .chat-main {

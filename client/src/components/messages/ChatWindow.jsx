@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { AlertBanner } from '../common/AlertBanner';
+import { Modal } from '../common/Modal';
 import {
   formatMessageTimestamp,
   formatPresenceStatus,
@@ -367,8 +368,12 @@ export function ChatWindow({
             <div ref={bottomRef} />
           </div>
 
-          {/* Medicine Update Quick Helper */}
-          {showMedHelper && (
+          {/* Medicine Update Modal — always centered and fully visible on every screen */}
+          <Modal
+            open={showMedHelper}
+            title="Attach Medicine Care Update"
+            onClose={() => setShowMedHelper(false)}
+          >
             <MedicineUpdateComposer
               currentUid={currentUid}
               selectedContact={selectedContact}
@@ -380,7 +385,7 @@ export function ChatWindow({
               }}
               onClose={() => setShowMedHelper(false)}
             />
-          )}
+          </Modal>
 
           {/* Composer */}
           <form className="chat-composer" onSubmit={handleSubmit}>
