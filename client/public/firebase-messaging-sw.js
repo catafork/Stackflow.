@@ -32,6 +32,8 @@ if (apiKey && projectId && messagingSenderId && appId) {
 
     self.registration.showNotification(title, {
       body,
+      icon: '/medi_reminder_logo.svg',
+      badge: '/medi_reminder_logo.svg',
       tag: reminderId,
       renotify: true,
       requireInteraction: true,

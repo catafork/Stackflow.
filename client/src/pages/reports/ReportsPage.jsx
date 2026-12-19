@@ -37,6 +37,7 @@ import {
   computeWeeklyHistory,
   resolveDateRangePreset,
 } from '../../utils/analyticsEngine';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { formatTime12Hour } from '../../utils/medicineValidation';
 import { addDaysToIsoDate, formatReminderClockTime } from '../../utils/reminderEngine';
 import {
@@ -51,7 +52,7 @@ const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function ReportsPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { activeOutgoing } = useConnections();
+  const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
   const requestedTab = searchParams.get('tab') || '';
@@ -78,13 +79,14 @@ export function ReportsPage() {
   const [exportNotice, setExportNotice] = useState('');
   const [exportError, setExportError] = useState('');
 
-  const accessibleConnections = useMemo(
+  const accessibleFamily = useMemo(
     () =>
-      activeOutgoing.filter((c) => {
-        const p = sanitizePermissions(c.permissions);
-        return p.viewAdherenceStats || p.viewReminderHistory || p.viewRefillInfo;
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      }).filter((m) => m.canViewReports || m.canViewRefills || m.canViewMedicines),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
 
   useEffect(() => {
@@ -95,31 +97,31 @@ export function ReportsPage() {
 
   useEffect(() => {
     if (!requestedOwner) return;
-    const found = accessibleConnections.find(
-      (c) => (c.ownerId || c.patientId) === requestedOwner
-    );
+    const found = accessibleFamily.find((m) => m.uid === requestedOwner);
     if (found) setSelectedOwnerId(requestedOwner);
-  }, [requestedOwner, accessibleConnections]);
+  }, [requestedOwner, accessibleFamily]);
 
   const isOwnWorkspace = selectedOwnerId === 'self';
-  const currentConn = useMemo(
+  const currentMember = useMemo(
     () =>
       isOwnWorkspace
         ? null
-        : accessibleConnections.find((c) => (c.ownerId || c.patientId) === selectedOwnerId) || null,
-    [isOwnWorkspace, accessibleConnections, selectedOwnerId]
+        : accessibleFamily.find((m) => m.uid === selectedOwnerId) || null,
+    [isOwnWorkspace, accessibleFamily, selectedOwnerId]
   );
 
-  const perms = sanitizePermissions(currentConn?.permissions);
-  const canViewAdherence = isOwnWorkspace || perms.viewAdherenceStats;
-  const canViewHistory = isOwnWorkspace || perms.viewReminderHistory;
-  const canViewRefills = isOwnWorkspace || perms.viewRefillInfo || perms.manageRefills;
-  const canExport = isOwnWorkspace || perms.exportReports;
+  const perms = sanitizePermissions(currentMember?.permissions);
+  const canViewAdherence =
+    isOwnWorkspace || Boolean(currentMember?.canViewAdherence || perms.viewMedicines);
+  const canViewHistory =
+    isOwnWorkspace || Boolean(currentMember?.canViewHistory || perms.viewMedicines);
+  const canViewRefills = isOwnWorkspace || Boolean(currentMember?.canViewRefills);
+  const canExport = isOwnWorkspace || Boolean(currentMember?.canExportReports);
 
-  const targetUserId = isOwnWorkspace ? firebaseUser?.uid : currentConn ? selectedOwnerId : null;
+  const targetUserId = isOwnWorkspace ? firebaseUser?.uid : currentMember ? selectedOwnerId : null;
   const subjectName = isOwnWorkspace
     ? userProfile?.fullName || 'My Reports'
-    : currentConn?.ownerName || 'Connected User';
+    : currentMember?.name || 'Connected User';
 
   const {
     medicines,
@@ -309,6 +311,10 @@ export function ReportsPage() {
               </span>
             )
           )}
+          <Link to="/medical-reports" className="btn btn-secondary btn-sm">
+            <FileText size={15} />
+            <span>Medical Reports (OCR)</span>
+          </Link>
           <Link to="/refills" className="btn btn-primary btn-sm">
             <Package size={15} />
             <span>Refills</span>
@@ -316,8 +322,8 @@ export function ReportsPage() {
         </div>
       </div>
 
-      {/* Show Profile Switcher only when connected profiles exist */}
-      {activeTab !== 'connected' && accessibleConnections.length > 0 && (
+      {/* Show Profile Switcher whenever connected family members have viewing permission */}
+      {activeTab !== 'connected' && accessibleFamily.length > 0 && (
         <div className="workspace-switcher" style={{ marginBottom: '0.85rem', padding: '0.6rem 0.85rem' }} role="group" aria-label="Choose report profile">
           <span className="text-sm text-muted" style={{ fontWeight: 600 }}>
             Profile:
@@ -331,20 +337,17 @@ export function ReportsPage() {
             <span>Myself</span>
           </button>
 
-          {accessibleConnections.map((conn) => {
-            const ownerId = conn.ownerId || conn.patientId;
-            return (
-              <button
-                key={ownerId}
-                type="button"
-                className={`tag-pill-btn ${selectedOwnerId === ownerId ? 'active' : ''}`}
-                onClick={() => setSelectedOwnerId(ownerId)}
-              >
-                <Users size={14} />
-                <span>{conn.ownerName || 'Connected User'}</span>
-              </button>
-            );
-          })}
+          {accessibleFamily.map((member) => (
+            <button
+              key={member.uid}
+              type="button"
+              className={`tag-pill-btn ${selectedOwnerId === member.uid ? 'active' : ''}`}
+              onClick={() => setSelectedOwnerId(member.uid)}
+            >
+              <Users size={14} />
+              <span>{member.name || 'Family Member'}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -410,13 +413,19 @@ export function ReportsPage() {
             onClick={() => setActiveTab('connected')}
           >
             <Users size={15} />
-            <span>Family ({activeOutgoing.length})</span>
+            <span>Family ({accessibleFamily.length})</span>
           </button>
         </div>
       </div>
 
       {/* TAB 5: CONNECTED USERS OVERVIEW (Family Monitoring & Pharmacist-Tagged Overview) */}
-      {activeTab === 'connected' && <ConnectedCareOverview activeOutgoing={activeOutgoing} />}
+      {activeTab === 'connected' && (
+        <ConnectedCareOverview
+          activeIncoming={activeIncoming}
+          activeOutgoing={activeOutgoing}
+          currentUid={firebaseUser?.uid || ''}
+        />
+      )}
 
       {/* Access guard for personal/connected tabs */}
       {activeTab !== 'connected' && !canViewAdherence && !canViewHistory && (

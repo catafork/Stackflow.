@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   ChevronRight,
+  FileText,
   HeartPulse,
   History,
   Package,
@@ -288,6 +289,17 @@ export function ProfilePage() {
             <div>
               <div className="care-menu-title">Daily Summary &amp; Reports</div>
               <div className="care-menu-sub">View daily, weekly, monthly charts &amp; export</div>
+            </div>
+          </div>
+          <ChevronRight size={18} color="var(--text-muted)" />
+        </Link>
+
+        <Link to="/medical-reports" className="care-menu-row">
+          <div className="care-menu-left">
+            <FileText size={22} color="#7c3aed" />
+            <div>
+              <div className="care-menu-title">Medical Reports &amp; AI OCR</div>
+              <div className="care-menu-sub">Upload PDF/image lab reports for Gemini OCR &amp; summaries</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />

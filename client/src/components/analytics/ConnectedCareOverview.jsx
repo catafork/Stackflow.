@@ -14,6 +14,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../../firebase/firebaseConfig';
 import { AlertBanner } from '../common/AlertBanner';
 import { computeCompletionStats, computeWeeklyHistory } from '../../utils/adherenceEngine';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { computeInventoryProjection, REFILL_STATUS_META } from '../../utils/refillEngine';
 import { getTodayIsoInTimezone, toMillisSafe } from '../../utils/reminderEngine';
 import { getProfileTagLabel, sanitizePermissions } from '../../utils/validation';
@@ -32,7 +33,11 @@ function getInitials(name = 'U') {
  * Strictly enforces user-controlled permissions: displays ONLY connected users who
  * explicitly granted monitoring permissions (NEVER automatic based on profile tags).
  */
-export function ConnectedCareOverview({ activeOutgoing = [] }) {
+export function ConnectedCareOverview({
+  activeIncoming = [],
+  activeOutgoing = [],
+  currentUid = '',
+}) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState('all'); // all | low_adherence | refill_alerts
   const [summaries, setSummaries] = useState({});
@@ -41,17 +46,18 @@ export function ConnectedCareOverview({ activeOutgoing = [] }) {
 
   const authorizedConnections = useMemo(
     () =>
-      activeOutgoing.filter((c) => {
-        const p = sanitizePermissions(c.permissions);
-        return (
-          p.viewAdherenceStats ||
-          p.viewReminderHistory ||
-          p.viewReminderStatuses ||
-          p.viewRefillInfo ||
-          p.viewMedicines
-        );
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({ activeIncoming, activeOutgoing, currentUid })
+        .filter((m) => m.canViewReports || m.canViewMedicines || m.canViewReminders || m.canViewRefills)
+        .map((m) => ({
+          ownerId: m.uid,
+          ownerName: m.name,
+          ownerPhoto: m.photo,
+          ownerTag: m.tag,
+          relationship: m.relationship,
+          permissions: m.permissions,
+          hasOutgoingWorkspace: Boolean(m.outgoingConn),
+        })),
+    [activeIncoming, activeOutgoing, currentUid]
   );
 
   const connKey = useMemo(
@@ -353,9 +359,25 @@ export function ConnectedCareOverview({ activeOutgoing = [] }) {
                           >
                             Monitor
                           </button>
-                          <Link to={`/connected/${ownerId}`} className="btn btn-ghost btn-sm">
-                            <ExternalLink size={14} />
+                          <Link
+                            to={`/reports?ownerId=${ownerId}&tab=overview`}
+                            className="btn btn-ghost btn-sm"
+                            title="View Full Report"
+                          >
+                            Report
                           </Link>
+                          <Link
+                            to={`/medicines?ownerId=${ownerId}`}
+                            className="btn btn-ghost btn-sm"
+                            title="View Medicines"
+                          >
+                            Meds
+                          </Link>
+                          {conn.hasOutgoingWorkspace && (
+                            <Link to={`/connected/${ownerId}`} className="btn btn-ghost btn-sm" title="Open Workspace">
+                              <ExternalLink size={14} />
+                            </Link>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -379,16 +401,30 @@ export function ConnectedCareOverview({ activeOutgoing = [] }) {
                 Displaying strictly the sections authorized by {focused.conn.ownerName}.
               </p>
             </div>
-            <div className="flex-row">
+            <div className="flex-row" style={{ flexWrap: 'wrap', gap: '0.45rem' }}>
+              <Link
+                to={`/medicines?ownerId=${focused.ownerId}`}
+                className="btn btn-secondary btn-sm"
+              >
+                <span>View Medicines</span>
+              </Link>
+              <Link
+                to={`/reports?ownerId=${focused.ownerId}&tab=overview`}
+                className="btn btn-secondary btn-sm"
+              >
+                <span>Full Report</span>
+              </Link>
               {focused.perms.viewRefillInfo && (
                 <Link to={`/refills?ownerId=${focused.ownerId}`} className="btn btn-secondary btn-sm">
                   <Package size={14} />
-                  <span>Refill Details</span>
+                  <span>Refills</span>
                 </Link>
               )}
-              <Link to={`/connected/${focused.ownerId}`} className="btn btn-primary btn-sm">
-                Open Workspace
-              </Link>
+              {focused.conn.hasOutgoingWorkspace && (
+                <Link to={`/connected/${focused.ownerId}`} className="btn btn-primary btn-sm">
+                  Open Workspace
+                </Link>
+              )}
             </div>
           </div>
 

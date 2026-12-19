@@ -28,6 +28,7 @@ import {
   computeMonthlyHistory,
   computeWeeklyHistory,
 } from '../../utils/adherenceEngine';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { AUDIT_ACTION_LABELS, formatTime12Hour } from '../../utils/medicineValidation';
 import { formatDateValue } from '../../utils/patientValidation';
 import { addDaysToIsoDate, formatReminderClockTime } from '../../utils/reminderEngine';
@@ -42,7 +43,7 @@ function formatPct(pct) {
 export function MedicineHistoryPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { activeOutgoing } = useConnections();
+  const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
@@ -57,14 +58,22 @@ export function MedicineHistoryPage() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
-  // Connected users who granted viewReminderHistory or viewAdherenceStats
+  // Connected family members who granted viewReminderHistory or viewAdherenceStats (mutual)
   const accessibleConnections = useMemo(
     () =>
-      activeOutgoing.filter((c) => {
-        const p = sanitizePermissions(c.permissions);
-        return p.viewReminderHistory || p.viewAdherenceStats;
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      })
+        .filter((m) => m.canViewHistory || m.canViewAdherence)
+        .map((m) => ({
+          ownerId: m.uid,
+          patientId: m.uid,
+          ownerName: m.name,
+          permissions: m.permissions,
+        })),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
 
   // Respect ?ownerId=... query parameter once connections load

@@ -12,6 +12,21 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
     }
 
+    function isValidMedicineAiImage() {
+      return request.resource != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png)');
+    }
+
+    function isValidMedicalReportFile() {
+      return request.resource != null
+        && request.resource.size < 15 * 1024 * 1024
+        && (
+          request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('image/(jpeg|jpg|png)')
+        );
+    }
+
     function accessPath(ownerId, granteeId) {
       return /databases/(default)/documents/patientAccess/$(ownerId + '_' + granteeId);
     }
@@ -23,10 +38,14 @@ service firebase.storage {
         && firestore.get(path).data.get('accessStatus', '') == 'active';
     }
 
-    function hasEditProfilePermission(ownerId) {
+    function hasStoragePermission(ownerId, permKey) {
       let path = accessPath(ownerId, request.auth.uid);
       return hasActiveConnection(ownerId)
-        && firestore.get(path).data.get('permissions', {}).get('editProfile', false) == true;
+        && firestore.get(path).data.get('permissions', {}).get(permKey, false) == true;
+    }
+
+    function hasEditProfilePermission(ownerId) {
+      return hasStoragePermission(ownerId, 'editProfile');
     }
 
     // User profile pictures (owner uploads; owner or connected users can view)
@@ -50,6 +69,47 @@ service firebase.storage {
 
       allow delete: if isSignedIn()
         && (request.auth.uid == ownerId || hasEditProfilePermission(ownerId));
+    }
+
+    // Private medical reports & prescriptions (PDF/JPG/JPEG/PNG up to 15 MB)
+    // Strictly owner or explicitly authorized connected users — NEVER publicly readable.
+    // Viewing (`viewMedicalReports`) and uploading (`uploadMedicalReports`) are separate scopes.
+    match /medicalReports/{ownerId}/{reportId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'viewMedicalReports')
+        || hasStoragePermission(ownerId, 'uploadMedicalReports')
+      );
+
+      allow create, update: if isSignedIn()
+        && (
+          request.auth.uid == ownerId
+          || hasStoragePermission(ownerId, 'uploadMedicalReports')
+        )
+        && isValidMedicalReportFile();
+
+      // Strictly owner-only deletion of private medical files
+      allow delete: if isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // Uploaded medicine package / prescription images for AI Automatic Medicine Entry
+    match /medicineAiImages/{ownerId}/{extractionId}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'editMedicines')
+      );
+
+      allow create, update: if isSignedIn()
+        && (
+          request.auth.uid == ownerId
+          || hasStoragePermission(ownerId, 'editMedicines')
+        )
+        && isValidMedicineAiImage();
+
+      allow delete: if isSignedIn() && (
+        request.auth.uid == ownerId
+        || hasStoragePermission(ownerId, 'editMedicines')
+      );
     }
 
     // Default deny

@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronRight,
   Copy,
+  FileText,
   KeyRound,
   Link2Off,
   MessageSquare,
+  Pill,
   QrCode,
   RefreshCw,
   Share2,
@@ -29,6 +32,7 @@ import {
   requestConnectionWithInviteCode,
   revokeOrDeclineConnection,
   updateConnectionPermissions,
+  upsertOwnerPermissionsForConnectedUser,
 } from '../../services/connectionService';
 import {
   deactivateCareInvite,
@@ -38,6 +42,7 @@ import {
 import { formatDateValue } from '../../utils/patientValidation';
 import {
   DEFAULT_APPROVAL_PERMISSIONS,
+  EMPTY_PERMISSIONS,
   getProfileTagLabel,
   sanitizePermissions,
 } from '../../utils/validation';
@@ -266,6 +271,9 @@ export function ConnectionsPage() {
       viewMedicines: true,
       viewMedicineSchedules: true,
       viewReminderStatuses: true,
+      viewReminderHistory: true,
+      viewAdherenceStats: true,
+      viewRefillInfo: true,
       editMedicines: true,
       receiveCareUpdates: true,
       sendMessages: true,
@@ -289,17 +297,30 @@ export function ConnectionsPage() {
     }
   };
 
-  const handleUpdateLivePermissions = async (conn, nextPerms) => {
-    const id = conn.id || conn.accessId;
+  const handleUpdatePermissionsForPerson = async (person, nextPerms) => {
     setErrorMessage('');
-    setBusyAccessId(id);
+    const inConn = person.incomingConn;
+    const busyKey = inConn ? inConn.id || inConn.accessId : person.uid;
+    setBusyAccessId(busyKey);
     try {
-      await updateConnectionPermissions(id, nextPerms, {
-        ...conn,
-        ownerName: userProfile?.fullName || conn.ownerName,
-      });
-      if (fullPermsModalConn && (fullPermsModalConn.id || fullPermsModalConn.accessId) === id) {
-        setFullPermsModalConn((prev) => (prev ? { ...prev, permissions: nextPerms } : null));
+      if (inConn) {
+        const id = inConn.id || inConn.accessId;
+        await updateConnectionPermissions(id, nextPerms, {
+          ...inConn,
+          ownerName: userProfile?.fullName || inConn.ownerName,
+        });
+      } else {
+        await upsertOwnerPermissionsForConnectedUser({
+          ownerUid: firebaseUser.uid,
+          ownerProfile: userProfile,
+          targetPerson: person,
+          permissions: nextPerms,
+        });
+      }
+      if (fullPermsModalConn && fullPermsModalConn.person?.uid === person.uid) {
+        setFullPermsModalConn((prev) =>
+          prev ? { ...prev, permissions: nextPerms } : null
+        );
       }
     } catch (err) {
       setErrorMessage(err.message || 'Could not update permission.');
@@ -535,7 +556,8 @@ export function ConnectionsPage() {
               Family Monitoring Dashboard
             </div>
             <div className="text-muted text-sm">
-              Live monitoring {activeOutgoing.length} connected member{activeOutgoing.length === 1 ? '' : 's'}
+              Live monitoring {connectedPeople.length} connected family member
+              {connectedPeople.length === 1 ? '' : 's'} (Medicines &amp; Reports)
             </div>
           </div>
         </div>
@@ -643,12 +665,27 @@ export function ConnectionsPage() {
             {connectedPeople.map((person) => {
               const firstName = person.name.trim().split(/\s+/)[0];
               const inConn = person.incomingConn;
-              const inPerms = inConn ? sanitizePermissions(inConn.permissions) : null;
+              // Every connected member has their own independent "Permissions you grant to {firstName}"
+              // (starts all-false until you explicitly switch them on!)
+              const myGrantedPerms = inConn
+                ? sanitizePermissions(inConn.permissions)
+                : { ...EMPTY_PERMISSIONS };
               const outPerms = person.outgoingConn
                 ? sanitizePermissions(person.outgoingConn.permissions)
-                : null;
-              const canMessage = Boolean(inPerms?.sendMessages || outPerms?.sendMessages);
-              const isBusy = busyAccessId === (inConn?.id || inConn?.accessId || person.uid);
+                : { ...EMPTY_PERMISSIONS };
+              const canMessage = Boolean(myGrantedPerms.sendMessages || outPerms.sendMessages);
+              const isBusy =
+                busyAccessId === (inConn?.id || inConn?.accessId || person.uid);
+
+              const canViewTheirMeds = Boolean(
+                outPerms.viewMedicines || outPerms.viewMedicineSchedules || outPerms.editMedicines
+              );
+              const canViewTheirReports = Boolean(
+                outPerms.viewAdherenceStats || outPerms.viewReminderHistory
+              );
+              const canViewTheirMedicalReports = Boolean(
+                outPerms.viewMedicalReports || outPerms.uploadMedicalReports
+              );
 
               return (
                 <article key={person.uid} className="family-card">
@@ -697,90 +734,192 @@ export function ConnectionsPage() {
                     </button>
                   </div>
 
-                  {/* Clean Toggle Switches for Permissions You Grant */}
-                  {inConn && inPerms && (
-                    <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
-                      <div
-                        className="flex-between"
-                        style={{ marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}
-                      >
-                        <span>Permissions you grant to {firstName}</span>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          style={{ color: 'var(--primary)', fontWeight: 700 }}
-                          onClick={() => setFullPermsModalConn(inConn)}
-                        >
-                          All 17 ›
-                        </button>
-                      </div>
-
-                      <div className="perm-switch-row">
-                        <span>Can create &amp; edit my reminders &amp; medicines</span>
-                        <PillSwitch
-                          checked={inPerms.editMedicines}
-                          disabled={isBusy}
-                          label={`Allow ${firstName} to edit medicines`}
-                          onChange={(on) =>
-                            handleUpdateLivePermissions(inConn, {
-                              ...inPerms,
-                              editMedicines: on,
-                              viewMedicines: on ? true : inPerms.viewMedicines,
-                              viewMedicineSchedules: on ? true : inPerms.viewMedicineSchedules,
-                            })
-                          }
-                        />
-                      </div>
-
-                      <div className="perm-switch-row">
-                        <span>Receive my care &amp; missed-reminder alerts</span>
-                        <PillSwitch
-                          checked={inPerms.receiveCareUpdates}
-                          disabled={isBusy}
-                          label={`Allow ${firstName} to receive alerts`}
-                          onChange={(on) =>
-                            handleUpdateLivePermissions(inConn, {
-                              ...inPerms,
-                              receiveCareUpdates: on,
-                              viewReminderStatuses: on ? true : inPerms.viewReminderStatuses,
-                              viewRefillInfo: on ? true : inPerms.viewRefillInfo,
-                            })
-                          }
-                        />
-                      </div>
-
-                      <div className="perm-switch-row">
-                        <span>Can message with me privately</span>
-                        <PillSwitch
-                          checked={inPerms.sendMessages}
-                          disabled={isBusy}
-                          label={`Allow ${firstName} to send messages`}
-                          onChange={(on) =>
-                            handleUpdateLivePermissions(inConn, {
-                              ...inPerms,
-                              sendMessages: on,
-                            })
-                          }
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {person.outgoingConn && (
+                  {/* ALWAYS shown on BOTH sides: Independent "Permissions you grant to {firstName}" */}
+                  <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
                     <div
                       className="flex-between"
-                      style={{
-                        paddingTop: '0.6rem',
-                        borderTop: '1px solid var(--border-subtle)',
-                        fontSize: '0.86rem',
-                      }}
+                      style={{ marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}
                     >
-                      <span className="text-muted">Shared care access granted to you</span>
-                      <Link to={`/connected/${person.uid}`} style={{ fontWeight: 700 }}>
-                        Open Care Workspace ›
-                      </Link>
+                      <span>Permissions you grant to {firstName}</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        style={{ color: 'var(--primary)', fontWeight: 700 }}
+                        onClick={() =>
+                          setFullPermsModalConn({
+                            person,
+                            granteeName: person.name,
+                            permissions: myGrantedPerms,
+                          })
+                        }
+                      >
+                        All Permissions ›
+                      </button>
                     </div>
-                  )}
+
+                    <div className="perm-switch-row">
+                      <span>Show my Medicines</span>
+                      <PillSwitch
+                        checked={Boolean(
+                          myGrantedPerms.viewMedicines || myGrantedPerms.viewMedicineSchedules
+                        )}
+                        disabled={isBusy}
+                        label={`Show my Medicines to ${firstName}`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            viewMedicines: on,
+                            viewMedicineSchedules: on,
+                            viewReminderStatuses: on ? true : false,
+                            viewPrescriptions: on ? true : false,
+                            viewRefillInfo: on ? true : myGrantedPerms.viewRefillInfo,
+                            editMedicines: on ? myGrantedPerms.editMedicines : false,
+                            managePrescriptions: on ? myGrantedPerms.managePrescriptions : false,
+                            manageRefills: on ? myGrantedPerms.manageRefills : false,
+                            recordReminders: on ? myGrantedPerms.recordReminders : false,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="perm-switch-row">
+                      <span>Can view all my reports &amp; adherence history</span>
+                      <PillSwitch
+                        checked={Boolean(
+                          myGrantedPerms.viewAdherenceStats || myGrantedPerms.viewReminderHistory
+                        )}
+                        disabled={isBusy}
+                        label={`Allow ${firstName} to view reports and history`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            viewAdherenceStats: on,
+                            viewReminderHistory: on,
+                            viewRefillInfo: on ? true : myGrantedPerms.viewRefillInfo,
+                            exportReports: on,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="perm-switch-row">
+                      <span>Can view my uploaded medical reports &amp; AI summaries</span>
+                      <PillSwitch
+                        checked={Boolean(myGrantedPerms.viewMedicalReports)}
+                        disabled={isBusy}
+                        label={`Allow ${firstName} to view medical reports`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            viewMedicalReports: on,
+                            uploadMedicalReports: on ? myGrantedPerms.uploadMedicalReports : false,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="perm-switch-row">
+                      <span>Can create &amp; edit my reminders &amp; medicines</span>
+                      <PillSwitch
+                        checked={myGrantedPerms.editMedicines}
+                        disabled={isBusy}
+                        label={`Allow ${firstName} to edit medicines`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            editMedicines: on,
+                            viewMedicines: on ? true : myGrantedPerms.viewMedicines,
+                            viewMedicineSchedules: on ? true : myGrantedPerms.viewMedicineSchedules,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="perm-switch-row">
+                      <span>Receive my care &amp; missed-reminder alerts</span>
+                      <PillSwitch
+                        checked={myGrantedPerms.receiveCareUpdates}
+                        disabled={isBusy}
+                        label={`Allow ${firstName} to receive alerts`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            receiveCareUpdates: on,
+                            viewReminderStatuses: on ? true : myGrantedPerms.viewReminderStatuses,
+                            viewRefillInfo: on ? true : myGrantedPerms.viewRefillInfo,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="perm-switch-row">
+                      <span>Can message with me privately</span>
+                      <PillSwitch
+                        checked={myGrantedPerms.sendMessages}
+                        disabled={isBusy}
+                        label={`Allow ${firstName} to send messages`}
+                        onChange={(on) =>
+                          handleUpdatePermissionsForPerson(person, {
+                            ...myGrantedPerms,
+                            sendMessages: on,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick Links to {firstName}'s Data — shown ONLY for what {firstName} explicitly granted YOU */}
+                  <div
+                    className="flex-between"
+                    style={{
+                      paddingTop: '0.65rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      fontSize: '0.86rem',
+                      flexWrap: 'wrap',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    {canViewTheirMeds || canViewTheirReports || canViewTheirMedicalReports ? (
+                      <div className="flex-row" style={{ gap: '0.45rem', flexWrap: 'wrap' }}>
+                        {canViewTheirMeds && (
+                          <Link
+                            to={`/medicines?ownerId=${person.uid}`}
+                            className="btn btn-secondary btn-xs"
+                          >
+                            <Pill size={13} />
+                            <span>{firstName}&apos;s Medicines</span>
+                          </Link>
+                        )}
+                        {canViewTheirReports && (
+                          <Link
+                            to={`/reports?ownerId=${person.uid}`}
+                            className="btn btn-secondary btn-xs"
+                          >
+                            <BarChart3 size={13} />
+                            <span>{firstName}&apos;s Reports</span>
+                          </Link>
+                        )}
+                        {canViewTheirMedicalReports && (
+                          <Link
+                            to={`/medical-reports?ownerId=${person.uid}`}
+                            className="btn btn-secondary btn-xs"
+                          >
+                            <FileText size={13} />
+                            <span>{firstName}&apos;s Lab Reports</span>
+                          </Link>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-muted text-sm">
+                        {firstName} hasn&apos;t shared their medicines or reports with you yet.
+                      </span>
+                    )}
+                    {person.outgoingConn && (
+                      <Link to={`/connected/${person.uid}`} style={{ fontWeight: 700 }}>
+                        Open Workspace ›
+                      </Link>
+                    )}
+                  </div>
                 </article>
               );
             })}
@@ -871,19 +1010,26 @@ export function ConnectionsPage() {
         </form>
       </Modal>
 
-      {/* Modal: Full 17-Scope Permission Matrix */}
+      {/* Modal: All Permissions */}
       <Modal
         open={Boolean(fullPermsModalConn)}
         wide
-        title={`All Permissions for ${fullPermsModalConn?.granteeName || 'Family Member'}`}
+        title={`Permissions you grant to ${fullPermsModalConn?.granteeName || 'Family Member'}`}
         onClose={() => setFullPermsModalConn(null)}
       >
         {fullPermsModalConn && (
           <PermissionMatrix
             permissions={sanitizePermissions(fullPermsModalConn.permissions)}
             editable
-            disabled={busyAccessId === (fullPermsModalConn.id || fullPermsModalConn.accessId)}
-            onChange={(nextPerms) => handleUpdateLivePermissions(fullPermsModalConn, nextPerms)}
+            disabled={
+              busyAccessId ===
+              (fullPermsModalConn.person?.incomingConn?.id ||
+                fullPermsModalConn.person?.incomingConn?.accessId ||
+                fullPermsModalConn.person?.uid)
+            }
+            onChange={(nextPerms) =>
+              handleUpdatePermissionsForPerson(fullPermsModalConn.person, nextPerms)
+            }
           />
         )}
       </Modal>

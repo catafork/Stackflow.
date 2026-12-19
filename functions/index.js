@@ -900,3 +900,77 @@ export const onMedicineInventoryWritten = onDocumentWritten(
     }
   }
 );
+
+/**
+ * Firestore trigger: Dispatches privacy-safe Category 8 notifications when a medical
+ * report finishes AI OCR processing or fails, notifying the owner and explicitly
+ * authorized connected users (`viewMedicalReports` + `receiveCareUpdates`).
+ */
+export const onMedicalReportWritten = onDocumentWritten(
+  'medicalReports/{reportId}',
+  async (event) => {
+    const before = event.data?.before?.data() || null;
+    const after = event.data?.after?.data() || null;
+    if (!after || !after.ownerId) return;
+
+    const statusChanged = !before || before.processingStatus !== after.processingStatus;
+    if (!statusChanged) return;
+    if (!['completed', 'needs_verification', 'failed'].includes(after.processingStatus)) return;
+
+    const reportId = after.reportId || event.params.reportId;
+    const ownerId = after.ownerId;
+    const dedupeKey = `medrep_${reportId}_${after.processingStatus}`;
+    const eventType =
+      after.processingStatus === 'failed'
+        ? 'medical_report_failed'
+        : 'medical_report_processed';
+
+    await createAndPushNotification({
+      recipientId: ownerId,
+      actorId: after.uploadedBy || 'system',
+      title:
+        after.processingStatus === 'failed'
+          ? 'Medical Report Processing Failed'
+          : after.processingStatus === 'needs_verification'
+            ? 'Medical Report Summary Ready (Verify)'
+            : 'Medical Report AI Summary Ready',
+      message:
+        after.processingStatus === 'failed'
+          ? `AI OCR could not complete for "${after.title || 'your report'}". Open Medical Reports to retry.`
+          : `Structured summary is ready for "${after.title || 'your medical report'}".`,
+      category: 'medicine_update',
+      eventType,
+      actionUrl: `/medical-reports?reportId=${reportId}`,
+      entityRef: { type: 'medical_report', id: reportId, ownerId },
+      dedupeKey,
+    });
+
+    if (after.processingStatus === 'failed') return;
+
+    const accessSnap = await db
+      .collection('patientAccess')
+      .where('ownerId', '==', ownerId)
+      .where('accessStatus', '==', 'active')
+      .get();
+
+    for (const docSnap of accessSnap.docs) {
+      const conn = docSnap.data();
+      const recipientId = conn.granteeId || conn.familyMemberId;
+      if (!recipientId || recipientId === after.uploadedBy) continue;
+      const perms = conn.permissions || {};
+      if (!perms.receiveCareUpdates || !perms.viewMedicalReports) continue;
+
+      await createAndPushNotification({
+        recipientId,
+        actorId: after.uploadedBy || 'system',
+        title: 'Shared Medical Report Ready',
+        message: `${conn.ownerName || 'A connected user'} has an updated medical report available to view.`,
+        category: 'family',
+        eventType: 'family_medical_report_processed',
+        actionUrl: `/medical-reports?ownerId=${ownerId}&reportId=${reportId}`,
+        entityRef: { type: 'medical_report', id: reportId, ownerId },
+        dedupeKey: `fam_${dedupeKey}`,
+      });
+    }
+  }
+);

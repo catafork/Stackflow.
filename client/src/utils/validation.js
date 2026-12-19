@@ -129,6 +129,18 @@ export const PERMISSION_DEFINITIONS = [
     description: 'Download authorized adherence and refill reports as CSV or printable PDF.',
     category: 'History & Reports',
   },
+  {
+    key: 'viewMedicalReports',
+    label: 'View medical reports & AI summaries',
+    description: 'View uploaded lab reports, scans, extracted OCR text, and AI summaries.',
+    category: 'Medical Documents',
+  },
+  {
+    key: 'uploadMedicalReports',
+    label: 'Upload medical reports',
+    description: 'Upload new medical reports and trigger AI OCR processing for this profile.',
+    category: 'Medical Documents',
+  },
 ];
 
 export const PERMISSION_KEYS = PERMISSION_DEFINITIONS.map((p) => p.key);
@@ -151,6 +163,8 @@ export const EMPTY_PERMISSIONS = {
   recordReminders: false,
   manageRefills: false,
   exportReports: false,
+  viewMedicalReports: false,
+  uploadMedicalReports: false,
 };
 
 // Least-privilege approval defaults: only basic profile visibility starts enabled;

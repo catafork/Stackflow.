@@ -27,6 +27,7 @@ import {
   markMedicineAsRefilled,
   saveMedicineInventory,
 } from '../../services/inventoryService';
+import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 import { formatDateValue } from '../../utils/patientValidation';
 import { REFILL_STATUS_META } from '../../utils/refillEngine';
 import { sanitizePermissions } from '../../utils/validation';
@@ -43,7 +44,7 @@ const STATUS_FILTERS = [
 export function RefillsPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { activeOutgoing } = useConnections();
+  const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
@@ -59,11 +60,19 @@ export function RefillsPage() {
 
   const accessibleConnections = useMemo(
     () =>
-      activeOutgoing.filter((c) => {
-        const p = sanitizePermissions(c.permissions);
-        return p.viewRefillInfo || p.manageRefills;
-      }),
-    [activeOutgoing]
+      buildMutualFamilyMembers({
+        activeIncoming,
+        activeOutgoing,
+        currentUid: firebaseUser?.uid || '',
+      })
+        .filter((m) => m.canViewRefills)
+        .map((m) => ({
+          ownerId: m.uid,
+          patientId: m.uid,
+          ownerName: m.name,
+          permissions: m.permissions,
+        })),
+    [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
 
   useEffect(() => {

@@ -1,14 +1,74 @@
 import { CheckCircle2, XCircle } from 'lucide-react';
-import {
-  EMPTY_PERMISSIONS,
-  PERMISSION_DEFINITIONS,
-  sanitizePermissions,
-} from '../../utils/validation';
+import { EMPTY_PERMISSIONS, sanitizePermissions } from '../../utils/validation';
 
 /**
- * Displays or edits the granular user-controlled permissions for a connection.
- * - editable=true: renders categorized accessible toggle cards with least-privilege presets.
- * - editable=false: renders clean Allowed / Denied summary pills.
+ * Streamlined 7-item permission groups mapped cleanly to the underlying
+ * Firestore Security Rules permission scopes (keeps UI simple without weakening security).
+ */
+export const SIMPLIFIED_PERMISSION_GROUPS = [
+  {
+    id: 'medicines_view',
+    label: 'Show my Medicines',
+    description: 'Let this person see your medicines, daily timings, reminder statuses, and refill levels.',
+    keys: [
+      'viewMedicines',
+      'viewMedicineSchedules',
+      'viewReminderStatuses',
+      'viewPrescriptions',
+      'viewRefillInfo',
+    ],
+  },
+  {
+    id: 'medicines_edit',
+    label: 'Add & Edit Medicines',
+    description: 'Add or update medicines, schedules, refills, and confirm doses.',
+    keys: ['editMedicines', 'managePrescriptions', 'manageRefills', 'recordReminders'],
+    implies: [
+      'viewMedicines',
+      'viewMedicineSchedules',
+      'viewReminderStatuses',
+      'viewPrescriptions',
+      'viewRefillInfo',
+    ],
+  },
+  {
+    id: 'reports_view',
+    label: 'View Reports & History',
+    description: 'See adherence charts, daily/weekly/monthly history, and export reports.',
+    keys: ['viewAdherenceStats', 'viewReminderHistory', 'exportReports'],
+  },
+  {
+    id: 'medical_reports',
+    label: 'Medical Reports & AI OCR',
+    description: 'View and upload lab reports, scans, and AI summaries.',
+    keys: ['viewMedicalReports', 'uploadMedicalReports'],
+  },
+  {
+    id: 'care_alerts',
+    label: 'Care & Missed-Dose Alerts',
+    description: 'Receive notifications when doses are missed, taken, or need refill.',
+    keys: ['receiveCareUpdates'],
+  },
+  {
+    id: 'messaging',
+    label: 'Private Messaging',
+    description: 'Send and receive private real-time family messages.',
+    keys: ['sendMessages'],
+  },
+  {
+    id: 'profile_emergency',
+    label: 'Profile & Emergency Contact',
+    description: 'See basic contact details and emergency contact numbers.',
+    keys: ['viewBasicInfo', 'viewEmergencyContact'],
+  },
+];
+
+function isGroupEnabled(group, safePerms) {
+  return group.keys.some((k) => Boolean(safePerms[k]));
+}
+
+/**
+ * Displays or edits simplified user-controlled permissions for a connection.
  */
 export function PermissionMatrix({
   permissions,
@@ -20,42 +80,34 @@ export function PermissionMatrix({
 }) {
   const safePerms = sanitizePermissions(permissions);
 
-  const handleToggle = (key) => {
+  const handleToggleGroup = (group) => {
     if (!editable || disabled || !onChange) return;
-    const next = { ...safePerms, [key]: !safePerms[key] };
+    const currentlyOn = isGroupEnabled(group, safePerms);
+    const nextVal = !currentlyOn;
+    const next = { ...safePerms };
 
-    // Logical view prerequisites when granting write capabilities
-    if (key === 'editMedicines' && next.editMedicines) {
-      next.viewMedicines = true;
-      next.viewMedicineSchedules = true;
+    for (const k of group.keys) {
+      next[k] = nextVal;
     }
-    if (key === 'managePrescriptions' && next.managePrescriptions) {
-      next.viewPrescriptions = true;
-      next.editMedicines = true;
-      next.viewMedicines = true;
-      next.viewMedicineSchedules = true;
+    if (nextVal && Array.isArray(group.implies)) {
+      for (const imp of group.implies) {
+        next[imp] = true;
+      }
     }
-    if (key === 'editProfile' && next.editProfile) {
-      next.viewBasicInfo = true;
+    // If turning off viewing medicines, also turn off editing medicines
+    if (group.id === 'medicines_view' && !nextVal) {
+      for (const k of ['editMedicines', 'managePrescriptions', 'manageRefills', 'recordReminders']) {
+        next[k] = false;
+      }
     }
-    if (key === 'recordReminders' && next.recordReminders) {
-      next.viewReminderStatuses = true;
-      next.viewMedicines = true;
-    }
-    if (key === 'manageRefills' && next.manageRefills) {
-      next.viewRefillInfo = true;
-      next.viewMedicines = true;
-    }
-    if (key === 'exportReports' && next.exportReports) {
-      next.viewAdherenceStats = true;
-    }
+
     onChange(next);
   };
 
   if (!editable) {
     const items = showDenied
-      ? PERMISSION_DEFINITIONS
-      : PERMISSION_DEFINITIONS.filter((def) => safePerms[def.key]);
+      ? SIMPLIFIED_PERMISSION_GROUPS
+      : SIMPLIFIED_PERMISSION_GROUPS.filter((g) => isGroupEnabled(g, safePerms));
 
     if (items.length === 0) {
       return (
@@ -70,17 +122,17 @@ export function PermissionMatrix({
 
     return (
       <div className="perm-pill-grid" aria-label="Connection permissions">
-        {items.map((def) => {
-          const allowed = Boolean(safePerms[def.key]);
+        {items.map((group) => {
+          const allowed = isGroupEnabled(group, safePerms);
           return (
             <span
-              key={def.key}
+              key={group.id}
               className={`perm-pill ${allowed ? 'perm-pill-allowed' : 'perm-pill-denied'}`}
-              title={`${allowed ? 'Allowed' : 'Denied'}: ${def.description}`}
+              title={`${allowed ? 'Allowed' : 'Denied'}: ${group.description}`}
             >
               {allowed ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
               <span>
-                {allowed ? 'Allowed' : 'Denied'} · {def.label}
+                {allowed ? 'Allowed' : 'Denied'} · {group.label}
               </span>
             </span>
           );
@@ -89,24 +141,17 @@ export function PermissionMatrix({
     );
   }
 
-  // Group definitions by category for scannable least-privilege selection
-  const categories = [];
-  const byCategory = {};
-  for (const def of PERMISSION_DEFINITIONS) {
-    if (!byCategory[def.category]) {
-      byCategory[def.category] = [];
-      categories.push(def.category);
-    }
-    byCategory[def.category].push(def);
-  }
+  const enabledCount = SIMPLIFIED_PERMISSION_GROUPS.filter((g) =>
+    isGroupEnabled(g, safePerms)
+  ).length;
 
   return (
     <div className="form-stack" role="group" aria-label="Manage connection permissions">
-      <div className="flex-between" style={{ gap: '0.5rem' }}>
+      <div className="flex-between" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
         <span className="text-muted text-sm">
           Granted:{' '}
           <strong>
-            {Object.values(safePerms).filter(Boolean).length} / {PERMISSION_DEFINITIONS.length}
+            {enabledCount} / {SIMPLIFIED_PERMISSION_GROUPS.length}
           </strong>{' '}
           permissions
         </span>
@@ -119,11 +164,13 @@ export function PermissionMatrix({
               onChange?.({
                 ...EMPTY_PERMISSIONS,
                 viewBasicInfo: true,
+                viewEmergencyContact: true,
                 viewMedicines: true,
                 viewMedicineSchedules: true,
                 viewReminderStatuses: true,
                 viewReminderHistory: true,
                 viewAdherenceStats: true,
+                viewRefillInfo: true,
                 receiveCareUpdates: true,
               })
             }
@@ -141,55 +188,48 @@ export function PermissionMatrix({
         </div>
       </div>
 
-      {categories.map((cat) => (
-        <div key={cat} className="form-stack" style={{ gap: '0.45rem' }}>
-          <div className="form-label" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            {cat}
-          </div>
-          <div className="perm-list">
-            {byCategory[cat].map((def) => {
-              const allowed = Boolean(safePerms[def.key]);
-              return (
-                <label
-                  key={def.key}
-                  className={`perm-toggle-row ${allowed ? 'allowed' : ''}`}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '0.65rem',
-                      minWidth: 0,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={allowed}
-                      disabled={disabled}
-                      onChange={() => handleToggle(def.key)}
-                      aria-label={def.label}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{def.label}</div>
-                      {!compact && (
-                        <div className="text-muted text-sm" style={{ marginTop: '0.12rem' }}>
-                          {def.description}
-                        </div>
-                      )}
+      <div className="perm-list">
+        {SIMPLIFIED_PERMISSION_GROUPS.map((group) => {
+          const allowed = isGroupEnabled(group, safePerms);
+          return (
+            <label
+              key={group.id}
+              className={`perm-toggle-row ${allowed ? 'allowed' : ''}`}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '0.65rem',
+                  minWidth: 0,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={allowed}
+                  disabled={disabled}
+                  onChange={() => handleToggleGroup(group)}
+                  aria-label={group.label}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{group.label}</div>
+                  {!compact && (
+                    <div className="text-muted text-sm" style={{ marginTop: '0.12rem' }}>
+                      {group.description}
                     </div>
-                  </div>
-                  <span
-                    className={`badge ${allowed ? 'badge-success' : 'badge-neutral'}`}
-                    style={{ flexShrink: 0 }}
-                  >
-                    {allowed ? 'Allowed' : 'Denied'}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+                  )}
+                </div>
+              </div>
+              <span
+                className={`badge ${allowed ? 'badge-success' : 'badge-neutral'}`}
+                style={{ flexShrink: 0 }}
+              >
+                {allowed ? 'Allowed' : 'Denied'}
+              </span>
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

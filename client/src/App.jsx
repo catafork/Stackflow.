@@ -20,6 +20,7 @@ import { ConnectionsPage } from './pages/connections/ConnectionsPage';
 import { AdminDashboard } from './pages/dashboard/AdminDashboard';
 import { UnifiedDashboard } from './pages/dashboard/UnifiedDashboard';
 import { EmergencyPage } from './pages/emergency/EmergencyPage';
+import { MedicalReportsPage } from './pages/medicalReports/MedicalReportsPage';
 import { AddMedicinePage } from './pages/medicines/AddMedicine';
 import { MedicineDetailsPage } from './pages/medicines/MedicineDetails';
 import { MedicineHistoryPage } from './pages/medicines/MedicineHistory';
@@ -198,6 +199,15 @@ export function AppRoutes() {
             element={
               <ProtectedRoute>
                 <ReportsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/medical-reports"
+            element={
+              <ProtectedRoute>
+                <MedicalReportsPage />
               </ProtectedRoute>
             }
           />

@@ -4,6 +4,7 @@ import {
   Bell,
   Camera,
   CheckCircle2,
+  Clock,
   Download,
   Globe,
   Info,
@@ -64,7 +65,12 @@ import {
 import { updateUserProfile, uploadProfilePicture } from '../../services/userService';
 import { isVibrationSupported, playAlarmTone, triggerVibration } from '../../utils/alarmAudio';
 import { getFriendlyAuthError } from '../../utils/authErrors';
-import { COMMON_TIMEZONES, getBrowserTimezone } from '../../utils/medicineValidation';
+import { COMMON_TIMEZONES, formatTime12Hour, getBrowserTimezone } from '../../utils/medicineValidation';
+import {
+  getAutoTimesForFrequency,
+  ROUTINE_SLOTS,
+  sanitizeRoutineTimes,
+} from '../../utils/routineTimes';
 import {
   MISSED_WINDOW_OPTIONS,
   SNOOZE_DURATION_OPTIONS,
@@ -142,7 +148,16 @@ function PillSwitch({ checked, onChange, disabled = false, ariaLabel }) {
 
 export function SettingsPage() {
   const { firebaseUser, userProfile, setUserProfile, refreshProfile } = useAuth();
-  const { settings, resolvedTheme, privacy, updateSettings, updatePrivacy, t } = usePreferences();
+  const {
+    settings,
+    routineTimes,
+    resolvedTheme,
+    privacy,
+    updateSettings,
+    updateRoutineTimes,
+    updatePrivacy,
+    t,
+  } = usePreferences();
   const {
     preferences: notifPrefs,
     updatePreferences: saveNotifPrefs,
@@ -215,6 +230,7 @@ export function SettingsPage() {
 
   // Sound & Alarm draft
   const [soundDraft, setSoundDraft] = useState(remPrefs);
+  const [routineDraft, setRoutineDraft] = useState(() => sanitizeRoutineTimes(routineTimes));
 
   // Privacy expanded connection ID
   const [expandedConnId, setExpandedConnId] = useState('');
@@ -254,6 +270,10 @@ export function SettingsPage() {
   useEffect(() => {
     setSoundDraft(remPrefs);
   }, [remPrefs]);
+
+  useEffect(() => {
+    setRoutineDraft(sanitizeRoutineTimes(routineTimes));
+  }, [routineTimes]);
 
   useEffect(() => {
     let active = true;
@@ -486,6 +506,23 @@ export function SettingsPage() {
       setSuccess('Sound and alarm preferences saved and synced.');
     } catch (err) {
       setError(err.message || 'Unable to save sound & alarm preferences.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSaveRoutineTimes = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    setBusyAction('routine');
+    try {
+      await updateRoutineTimes(routineDraft);
+      setSuccess(
+        'Default routine times (Wake-up, Lunch, Dinner, Sleeping) saved! New medicines will auto-select times from these defaults.'
+      );
+    } catch (err) {
+      setError(err.message || 'Unable to save routine times.');
     } finally {
       setBusyAction('');
     }
@@ -1173,9 +1210,84 @@ export function SettingsPage() {
             </section>
           )}
 
-          {/* 4. SOUND & ALARM SETTINGS */}
+          {/* 4. SOUND, ALARM & DEFAULT ROUTINE TIMES */}
           {activeSection === 'sound' && (
-            <section className="card form-stack" aria-labelledby="sec-sound-heading">
+            <>
+              <section className="card form-stack" aria-labelledby="sec-routine-heading">
+                <div className="card-top">
+                  <div className="card-top-title">
+                    <Clock size={20} color="var(--primary)" />
+                    <h2 id="sec-routine-heading">Default Daily Routine Times</h2>
+                  </div>
+                  <span className="badge badge-info">Auto-Select</span>
+                </div>
+
+                <p className="text-muted text-sm" style={{ margin: 0 }}>
+                  Set your usual <strong>Wake-up</strong>, <strong>Lunch</strong>,{' '}
+                  <strong>Dinner</strong>, and <strong>Sleeping</strong> times. When adding a
+                  medicine, Medi Alarm automatically selects reminder times matching the Prescribed
+                  Frequency.
+                </p>
+
+                <form className="form-stack" onSubmit={handleSaveRoutineTimes}>
+                  <div className="form-grid-2">
+                    {ROUTINE_SLOTS.map((slot) => (
+                      <div key={slot.key} className="form-field">
+                        <label className="form-label" htmlFor={`settings-rt-${slot.key}`}>
+                          {slot.label}
+                        </label>
+                        <input
+                          id={`settings-rt-${slot.key}`}
+                          type="time"
+                          className="input"
+                          value={routineDraft[slot.key]}
+                          onChange={(e) =>
+                            setRoutineDraft((prev) => ({ ...prev, [slot.key]: e.target.value }))
+                          }
+                          required
+                        />
+                        <span className="field-hint">{slot.hint}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="section-subcard text-sm">
+                    <strong>Auto-Select Preview by Prescribed Frequency:</strong>
+                    <div
+                      className="form-grid-2"
+                      style={{ gap: '0.45rem', marginTop: '0.5rem' }}
+                    >
+                      {['Once daily', 'Twice daily', 'Three times daily', 'Four times daily'].map(
+                        (freq) => (
+                          <div key={freq}>
+                            <span className="text-muted">{freq}:</span>{' '}
+                            <strong>
+                              {getAutoTimesForFrequency(freq, routineDraft)
+                                .map((tm) => formatTime12Hour(tm))
+                                .join(', ')}
+                            </strong>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="form-actions">
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={busyAction === 'routine'}
+                    >
+                      <Save size={16} />
+                      <span>
+                        {busyAction === 'routine' ? 'Saving...' : 'Save Routine Times'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <section className="card form-stack" aria-labelledby="sec-sound-heading">
               <div className="card-top">
                 <div className="card-top-title">
                   <Volume2 size={20} color="var(--primary)" />
@@ -1414,7 +1526,8 @@ export function SettingsPage() {
                   </button>
                 </div>
               </form>
-            </section>
+              </section>
+            </>
           )}
 
           {/* 5. APPEARANCE (LIGHT / DARK / SYSTEM) */}

@@ -1,6 +1,7 @@
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/firebaseConfig';
 import { withTimeout } from '../utils/firestoreHelpers';
+import { DEFAULT_ROUTINE_TIMES, sanitizeRoutineTimes } from '../utils/routineTimes';
 
 export const VALID_THEMES = ['light', 'dark', 'system'];
 export const VALID_FONT_SIZES = ['small', 'default', 'large', 'xlarge'];
@@ -12,6 +13,7 @@ export const DEFAULT_USER_SETTINGS = {
   highContrast: false,
   reducedMotion: false,
   language: 'en',
+  routineTimes: { ...DEFAULT_ROUTINE_TIMES },
 };
 
 export const DEFAULT_PRIVACY_SETTINGS = {
@@ -33,6 +35,7 @@ export function sanitizeUserSettings(raw = {}) {
     language: VALID_LANGUAGES.includes(raw?.language)
       ? raw.language
       : DEFAULT_USER_SETTINGS.language,
+    routineTimes: sanitizeRoutineTimes(raw?.routineTimes),
   };
 }
 

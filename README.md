@@ -49,7 +49,10 @@ A full-stack healthcare reminder and care-coordination platform built with **Rea
    - Being connected never automatically adds someone as an emergency contact; visibility to connected users requires explicit `viewEmergencyContact` permission enforced in Firestore Rules and backend APIs.
    - Strictly a manual contact & assistance interface — does **not** automatically detect emergencies, place automatic calls, dispatch ambulances, or replace professional emergency services.
 11. **Centralized Settings & Accessibility (`/settings`):**
-   - 9-section responsive dashboard: **Profile Settings** (photo, full name, optional username, editable Patient/Family Member/Pharmacist tag), **Account & Security** (re-authenticated password change, password reset, email verification, linked providers, revoke other sessions), **Notification Settings** (all 9 toggles, lock-screen preview privacy, FCM devices), **Sound & Alarm Settings** (tone picker, preview, volume slider, vibration toggle where supported, snooze/timezone), **Appearance** (**Light / Dark / System Default** synced across devices), **Accessibility** (**Small / Default / Large / Extra Large** font scale, High Contrast, Reduced Motion), **Language** (**English** & **नेपाली / Nepali** centralized i18n), **Privacy & Permissions** (live `PermissionMatrix` + `privacySettings` defaults), and **Account Management** (Personal Data JSON export, documented deletion/retention policy, logout, re-authenticated permanent account deletion).
+   - 9-section responsive dashboard: **Profile Settings** (photo, full name, optional username, editable Patient/Family Member/Pharmacist tag), **Account & Security** (re-authenticated password change, password reset, email verification, linked providers, revoke other sessions), **Notification Settings** (all 9 toggles, lock-screen preview privacy, FCM devices), **Sound & Alarm Settings** (tone picker, preview, volume slider, vibration toggle where supported, snooze/timezone, plus configurable **Default Daily Routine Times** for Wake-up / Lunch / Dinner / Sleeping auto-selected by Prescribed Frequency), **Appearance** (**Light / Dark / System Default** synced across devices), **Accessibility** (**Small / Default / Large / Extra Large** font scale, High Contrast, Reduced Motion), **Language** (**English** & **नेपाली / Nepali** centralized i18n), **Privacy & Permissions** (live `PermissionMatrix` + `privacySettings` defaults), and **Account Management** (Personal Data JSON export, documented deletion/retention policy, logout, re-authenticated permanent account deletion).
+12. **Category 15 – AI Medical Report OCR, Summarization & Automatic Medicine Entry (`/medical-reports`, `/medicines/new`, `/medicines`):**
+   - **AI Medical Report OCR (`/medical-reports`):** Upload private PDF/JPG/JPEG/PNG medical reports (12 clinical categories) to Firebase Storage, extract readable text & structured non-diagnostic summaries via server-side **Google Gemini** (`GEMINI_API_KEY` never exposed to frontend), view **AI Summary**, **Extracted Text**, and **Original Report** (authorized Storage download URL), compare repeated lab values chronologically only when units & reference ranges are compatible, and share reports selectively using separate `viewMedicalReports` and `uploadMedicalReports` permissions.
+   - **AI Automatic Medicine Entry (`Add Medicine Using AI`):** Integrated directly into the existing `AddMedicine` page and `MedicinesHubPage` modal. Supports camera capture & image upload (JPG/JPEG/PNG) for medicine packages/labels or prescriptions, enforces Smart Extraction Rules (never guesses frequency/duration from a package label; flags uncertain fields as `Needs Verification` and missing fields as `Not Found`), displays a side-by-side review screen (**Use Extracted Information** / **Cancel**), and populates the existing `MedicineForm` so users always verify before saving into `medicines` and generating reminders.
 
 ---
 
@@ -62,6 +65,7 @@ A full-stack healthcare reminder and care-coordination platform built with **Rea
 - `conversations/{conversationId}` · `conversations/{conversationId}/messages/{messageId}` · `userPresence/{userId}`
 - `medicineInventory/{medicineId}` · `medicineRefillHistory/{refillId}` · `inventoryAdjustments/{adjustmentId}` · `adherenceSummaries/{summaryId}` · `analyticsSummaries/{summaryId}`
 - `emergencyContacts/{contactId}` · `userSettings/{userId}` · `privacySettings/{userId}`
+- `medicalReports/{reportId}` · `medicalReportProcessing/{processingId}` · `medicineAiExtractions/{extractionId}`
 
 ---
 
@@ -78,7 +82,14 @@ npm install --prefix functions
    firebase deploy --only firestore:rules,firestore:indexes,storage
    ```
    *(Or copy-paste `firestore.rules` into **Firebase Console → Firestore Database → Rules → Publish**.)*
-2. **Optional Web Push (FCM):** Generate a Web Push VAPID key in **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates** and add `VITE_FIREBASE_VAPID_KEY=<public_key>` to `client/.env`.
+2. **Server-Side Google Gemini AI Setup (Required for Medical Report OCR & AI Medicine Entry):**
+   - Copy `server/.env.example` to `server/.env` and configure:
+     ```env
+     GEMINI_API_KEY=your_google_ai_studio_api_key
+     GEMINI_MODEL=gemini-2.5-flash
+     ```
+   - **Security:** Keep `GEMINI_API_KEY` strictly in `server/.env` (never in `client/.env` or frontend source).
+3. **Optional Web Push (FCM):** Generate a Web Push VAPID key in **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates** and add `VITE_FIREBASE_VAPID_KEY=<public_key>` to `client/.env`.
 3. **Deploy Cloud Functions & Cloud Scheduler (Firebase Blaze plan):**
    ```bash
    firebase deploy --only functions

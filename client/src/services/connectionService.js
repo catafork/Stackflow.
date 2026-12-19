@@ -549,3 +549,90 @@ export async function leaveConnectionAsGrantee(accessId, connMeta = null, nextSt
     }).catch(() => {});
   }
 }
+
+/**
+ * Allows ANY connected family member to independently grant/update permissions
+ * for their OWN account (`patientAccess/{ownerUid}_{targetPerson.uid}`).
+ * Example: When Ram connects with Shyam, Ram controls `Ram_Shyam` ("Permissions you grant to Shyam")
+ * AND Shyam independently controls `Shyam_Ram` ("Permissions you grant to Ram").
+ */
+export async function upsertOwnerPermissionsForConnectedUser({
+  ownerUid,
+  ownerProfile,
+  targetPerson,
+  permissions,
+}) {
+  if (!ownerUid || !targetPerson?.uid || ownerUid === targetPerson.uid) {
+    throw new Error('Invalid family connection reference.');
+  }
+
+  await ensureFreshToken();
+  const cleanPerms = sanitizePermissions(permissions);
+  const accessId = `${ownerUid}_${targetPerson.uid}`;
+  const eventId = generateConnectionEventId();
+
+  const existingSnap = await withTimeout(getDoc(doc(db, 'patientAccess', accessId)), 10000);
+  const batch = writeBatch(db);
+
+  if (existingSnap.exists()) {
+    batch.update(doc(db, 'patientAccess', accessId), {
+      accessStatus: 'active',
+      permissions: cleanPerms,
+      grantedBy: ownerUid,
+      revokedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(doc(db, 'patientAccess', accessId), {
+      accessId,
+      ownerId: ownerUid,
+      patientId: ownerUid,
+      ownerName: ownerProfile?.fullName || auth?.currentUser?.displayName || 'Medi Alarm User',
+      ownerEmail: ownerProfile?.email || auth?.currentUser?.email || '',
+      ownerPhoto: ownerProfile?.profileImage || '',
+      ownerTag: ownerProfile?.profileTag || ownerProfile?.role || 'patient',
+      granteeId: targetPerson.uid,
+      familyMemberId: targetPerson.uid,
+      granteeName: targetPerson.name || 'Family Member',
+      granteeEmail: targetPerson.email || '',
+      granteePhoto: targetPerson.photo || '',
+      granteeTag: targetPerson.tag || 'family_member',
+      relationship: targetPerson.relationship || 'Family Member',
+      accessStatus: 'active',
+      permissions: cleanPerms,
+      grantedBy: ownerUid,
+      requestedAt: serverTimestamp(),
+      grantedAt: serverTimestamp(),
+      revokedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.set(doc(db, 'connectionEvents', eventId), {
+    eventId,
+    accessId,
+    ownerId: ownerUid,
+    granteeId: targetPerson.uid,
+    actorId: ownerUid,
+    eventType: 'permissions_updated',
+    metadata: { grantedCount: Object.values(cleanPerms).filter(Boolean).length },
+    timestamp: serverTimestamp(),
+  });
+
+  await withTimeout(batch.commit(), 12000, 'Saving permissions timed out.');
+
+  const ownerName = ownerProfile?.fullName || auth?.currentUser?.displayName || 'A connected user';
+  createNotificationRecord({
+    recipientId: targetPerson.uid,
+    actorId: ownerUid,
+    title: 'Permissions Updated',
+    message: `${ownerName} updated the permissions granted to you.`,
+    category: 'connection',
+    eventType: 'permission_updated',
+    actionUrl: `/connected/${ownerUid}`,
+    entityRef: { type: 'connection', id: accessId, ownerId: ownerUid },
+    dedupeKey: `perm_upd_${accessId}_${Math.floor(Date.now() / 15000)}`,
+  }).catch(() => {});
+
+  return { accessId, permissions: cleanPerms };
+}

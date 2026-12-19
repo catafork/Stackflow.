@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Eye,
-  HeartPulse,
   Home,
   LogOut,
   MessageSquare,
@@ -89,9 +88,11 @@ export function Navbar() {
       <header className="navbar">
         <div className="navbar-inner">
           <Link to={homePath} className="brand">
-            <span className="brand-icon" aria-hidden="true">
-              <HeartPulse size={20} />
-            </span>
+            <img
+              src="/medi_reminder_logo.svg"
+              alt="Medi Alarm logo"
+              className="brand-logo-img"
+            />
             <span>Medi Alarm</span>
           </Link>
 

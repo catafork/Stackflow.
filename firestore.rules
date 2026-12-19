@@ -64,25 +64,6 @@ service cloud.firestore {
         && get(path).data.get('permissions', {}).get(permissionKey, false) == true;
     }
 
-    // Mutual family permission check: once A and B have an active accepted family
-    // connection with a given scope enabled on either direction, both connected
-    // family members can collaborate (e.g., adding medicines for each other).
-    function hasMutualFamilyPermission(otherUid, permissionKey) {
-      let pathToMe = accessPath(otherUid, request.auth.uid);
-      let pathFromMe = accessPath(request.auth.uid, otherUid);
-      return isActiveUser()
-        && otherUid is string
-        && otherUid != request.auth.uid
-        && (
-          (exists(pathToMe)
-            && get(pathToMe).data.get('accessStatus', '') == 'active'
-            && get(pathToMe).data.get('permissions', {}).get(permissionKey, false) == true)
-          || (exists(pathFromMe)
-            && get(pathFromMe).data.get('accessStatus', '') == 'active'
-            && get(pathFromMe).data.get('permissions', {}).get(permissionKey, false) == true)
-        );
-    }
-
     function isValidProfileTag(tag) {
       return tag in ['patient', 'family_member', 'pharmacist'];
     }
@@ -456,8 +437,6 @@ service cloud.firestore {
           || hasPermission(resource.data.patientId, 'viewRefillInfo')
           || hasPermission(resource.data.patientId, 'editMedicines')
           || hasPermission(resource.data.patientId, 'recordReminders')
-          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicines')
         ));
 
       allow list: if isAdmin()
@@ -470,19 +449,15 @@ service cloud.firestore {
         || hasPermission(resource.data.patientId, 'viewPrescriptions')
         || hasPermission(resource.data.patientId, 'viewRefillInfo')
         || hasPermission(resource.data.patientId, 'editMedicines')
-        || hasPermission(resource.data.patientId, 'recordReminders')
-        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
-        || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicines');
+        || hasPermission(resource.data.patientId, 'recordReminders');
 
       allow create: if isValidMedicineDocument(medicineId) && (
         isAdmin()
         || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
-        || ((hasPermission(request.resource.data.patientId, 'editMedicines')
-            || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines'))
+        || (hasPermission(request.resource.data.patientId, 'editMedicines')
           && (
             request.resource.data.get('prescriptionId', '') == ''
             || hasPermission(request.resource.data.patientId, 'managePrescriptions')
-            || hasMutualFamilyPermission(request.resource.data.patientId, 'managePrescriptions')
           ))
       );
 
@@ -492,15 +467,13 @@ service cloud.firestore {
         && (
           isAdmin()
           || (isActiveUser() && resource.data.patientId == request.auth.uid)
-          || ((hasPermission(resource.data.patientId, 'editMedicines')
-              || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines'))
+          || (hasPermission(resource.data.patientId, 'editMedicines')
             && (
               !request.resource.data.diff(resource.data).affectedKeys().hasAny([
                 'prescriptionId',
                 'prescribingInformation'
               ])
               || hasPermission(resource.data.patientId, 'managePrescriptions')
-              || hasMutualFamilyPermission(resource.data.patientId, 'managePrescriptions')
             ))
         );
 
@@ -523,8 +496,6 @@ service cloud.firestore {
           || hasPermission(resource.data.patientId, 'viewReminderStatuses')
           || hasPermission(resource.data.patientId, 'editMedicines')
           || hasPermission(resource.data.patientId, 'recordReminders')
-          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicineSchedules')
         ));
 
       allow list: if isAdmin()
@@ -533,9 +504,7 @@ service cloud.firestore {
         || hasPermission(resource.data.patientId, 'viewMedicines')
         || hasPermission(resource.data.patientId, 'viewReminderStatuses')
         || hasPermission(resource.data.patientId, 'editMedicines')
-        || hasPermission(resource.data.patientId, 'recordReminders')
-        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
-        || hasMutualFamilyPermission(resource.data.patientId, 'viewMedicineSchedules');
+        || hasPermission(resource.data.patientId, 'recordReminders');
 
       allow create: if isValidScheduleDocument(scheduleId)
         && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
@@ -543,7 +512,6 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
           || hasPermission(request.resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines')
         );
 
       allow update: if isValidScheduleDocument(scheduleId)
@@ -554,7 +522,6 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && resource.data.patientId == request.auth.uid)
           || hasPermission(resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
         );
 
       allow delete: if isAdmin()
@@ -572,15 +539,13 @@ service cloud.firestore {
           hasPermission(resource.data.patientId, 'viewReminderHistory')
           || hasPermission(resource.data.patientId, 'viewMedicines')
           || hasPermission(resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines')
         ));
 
       allow list: if isAdmin()
         || (isActiveUser() && resource.data.patientId == request.auth.uid)
         || hasPermission(resource.data.patientId, 'viewReminderHistory')
         || hasPermission(resource.data.patientId, 'viewMedicines')
-        || hasPermission(resource.data.patientId, 'editMedicines')
-        || hasMutualFamilyPermission(resource.data.patientId, 'editMedicines');
+        || hasPermission(resource.data.patientId, 'editMedicines');
 
       allow create: if request.resource.data.logId == logId
         && request.resource.data.medicineId is string
@@ -603,7 +568,6 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && request.resource.data.patientId == request.auth.uid)
           || hasPermission(request.resource.data.patientId, 'editMedicines')
-          || hasMutualFamilyPermission(request.resource.data.patientId, 'editMedicines')
         );
 
       // Immutable audit trail: cannot be edited or deleted.
@@ -626,8 +590,6 @@ service cloud.firestore {
           || hasPermission(resource.data.userId, 'viewAdherenceStats')
           || hasPermission(resource.data.userId, 'viewMedicines')
           || hasPermission(resource.data.userId, 'recordReminders')
-          || hasMutualFamilyPermission(resource.data.userId, 'editMedicines')
-          || hasMutualFamilyPermission(resource.data.userId, 'viewReminderStatuses')
         ));
 
       allow list: if isAdmin()
@@ -636,9 +598,7 @@ service cloud.firestore {
         || hasPermission(resource.data.userId, 'viewReminderHistory')
         || hasPermission(resource.data.userId, 'viewAdherenceStats')
         || hasPermission(resource.data.userId, 'viewMedicines')
-        || hasPermission(resource.data.userId, 'recordReminders')
-        || hasMutualFamilyPermission(resource.data.userId, 'editMedicines')
-        || hasMutualFamilyPermission(resource.data.userId, 'viewReminderStatuses');
+        || hasPermission(resource.data.userId, 'recordReminders');
 
       // Reminder generation (idempotent from existing schedule/medicine) allowed for
       // owner, connected user with editMedicines (when updating schedules), or admin.
@@ -653,7 +613,6 @@ service cloud.firestore {
           isAdmin()
           || (isActiveUser() && request.resource.data.userId == request.auth.uid)
           || hasPermission(request.resource.data.userId, 'editMedicines')
-          || hasMutualFamilyPermission(request.resource.data.userId, 'editMedicines')
         );
 
       // Status transitions (Taken, Skipped, Snooze, Due, Missed):
@@ -1197,7 +1156,7 @@ service cloud.firestore {
         && request.resource.data.ownerId != request.auth.uid
         && request.resource.data.status == 'pending'
         && exists(/databases/$(database)/documents/medicines/$(request.resource.data.medicineId))
-        && hasMutualFamilyPermission(request.resource.data.ownerId, 'editMedicines');
+        && hasPermission(request.resource.data.ownerId, 'editMedicines');
 
       allow update: if isActiveUser()
         && resource.data.status == 'pending'
@@ -1291,6 +1250,175 @@ service cloud.firestore {
         && isActiveUser()
         && request.resource.data.userId == userId;
       allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // =========================================================================
+    // 25. medicalReports/{reportId}  (AI OCR Medical Reports & Summaries)
+    // Separate `viewMedicalReports` and `uploadMedicalReports` permissions.
+    // Profile tags NEVER grant access. Only the owner (or admin) may delete.
+    // =========================================================================
+    function isValidMedicalReport(reportId) {
+      let data = request.resource.data;
+      return data.reportId == reportId
+        && data.ownerId is string
+        && data.ownerId.size() >= 4
+        && data.uploadedBy is string
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 160
+        && data.category in [
+          'Blood Test',
+          'CBC',
+          'Diabetes Report',
+          'Kidney Function Test',
+          'Liver Function Test',
+          'Lipid Profile',
+          'X-Ray',
+          'Ultrasound',
+          'MRI',
+          'CT Scan',
+          'Prescription',
+          'Other Medical Documents'
+        ]
+        && data.storagePath is string
+        && data.storagePath.size() >= 5
+        && data.fileName is string
+        && data.fileType in ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png']
+        && data.processingStatus in [
+          'uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ];
+    }
+
+    match /medicalReports/{reportId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.ownerId, 'viewMedicalReports')
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'viewMedicalReports')
+        || hasPermission(resource.data.ownerId, 'uploadMedicalReports');
+
+      allow create: if isActiveUser()
+        && isValidMedicalReport(reportId)
+        && request.resource.data.uploadedBy == request.auth.uid
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      allow update: if isActiveUser()
+        && isValidMedicalReport(reportId)
+        && request.resource.data.reportId == resource.data.reportId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.uploadedBy == resource.data.uploadedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || resource.data.ownerId == request.auth.uid
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      // Strictly owner (or admin) can delete medical reports
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 26. medicalReportProcessing/{processingId}  (OCR Job Audit & Retry Status)
+    // =========================================================================
+    match /medicalReportProcessing/{processingId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && (
+          hasPermission(resource.data.ownerId, 'viewMedicalReports')
+          || hasPermission(resource.data.ownerId, 'uploadMedicalReports')
+        ));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'viewMedicalReports')
+        || hasPermission(resource.data.ownerId, 'uploadMedicalReports');
+
+      allow create, update: if isActiveUser()
+        && request.resource.data.processingId == processingId
+        && request.resource.data.reportId is string
+        && request.resource.data.ownerId is string
+        && request.resource.data.status in [
+          'uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'uploadMedicalReports')
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 27. medicineAiExtractions/{extractionId}  (AI Medicine Entry Staging)
+    // Temporary staging records for user verification before saving into `medicines`.
+    // =========================================================================
+    match /medicineAiExtractions/{extractionId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.ownerId == request.auth.uid)
+        || (resource != null && hasPermission(resource.data.ownerId, 'editMedicines'));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || hasPermission(resource.data.ownerId, 'editMedicines');
+
+      allow create: if isActiveUser()
+        && request.resource.data.extractionId == extractionId
+        && request.resource.data.ownerId is string
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.processingStatus in [
+          'image_uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          request.resource.data.ownerId == request.auth.uid
+          || hasPermission(request.resource.data.ownerId, 'editMedicines')
+        );
+
+      allow update: if isActiveUser()
+        && request.resource.data.extractionId == resource.data.extractionId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.uploadedBy == resource.data.uploadedBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.processingStatus in [
+          'image_uploaded',
+          'processing',
+          'completed',
+          'needs_verification',
+          'failed'
+        ]
+        && (
+          resource.data.ownerId == request.auth.uid
+          || hasPermission(resource.data.ownerId, 'editMedicines')
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid)
+        || (isActiveUser() && resource.data.uploadedBy == request.auth.uid);
     }
 
     // Default deny for everything else

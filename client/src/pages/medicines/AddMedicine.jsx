@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, CalendarClock } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Sparkles } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertBanner } from '../../components/common/AlertBanner';
+import { AiMedicineEntryPanel } from '../../components/medicines/AiMedicineEntryPanel';
 import { MedicineForm } from '../../components/medicines/MedicineForm';
 import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
 import { useAuth } from '../../hooks/useAuth';
@@ -55,6 +56,8 @@ export function AddMedicinePage() {
     : firebaseUser?.uid || '';
 
   const [selectedOwnerId, setSelectedOwnerId] = useState(initialOwnerId);
+  const [showAiEntry, setShowAiEntry] = useState(false);
+  const [aiPrefill, setAiPrefill] = useState(null);
   const [createdMedicine, setCreatedMedicine] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -150,17 +153,45 @@ export function AddMedicinePage() {
       )}
 
       {!createdMedicine ? (
-        <div className="card">
-          <div className="card-header">
-            <h1 className="card-title">Add Medicine Record</h1>
-            <p className="card-subtitle">
-              Add a medicine for your own profile or any connected user who granted you Edit
-              Medicine Records permission.
-            </p>
+        <div className="card form-stack">
+          <div className="flex-between" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <h1 className="card-title">Add Medicine Record</h1>
+              <p className="card-subtitle">
+                Add a medicine manually or scan a medicine package/prescription with Google Gemini
+                AI.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`btn ${showAiEntry ? 'btn-secondary' : 'btn-primary'} btn-sm`}
+              onClick={() => setShowAiEntry((v) => !v)}
+            >
+              <Sparkles size={16} />
+              <span>{showAiEntry ? 'Hide AI Scanner' : 'Add Medicine Using AI'}</span>
+            </button>
           </div>
+
+          {showAiEntry && (
+            <AiMedicineEntryPanel
+              ownerId={selectedOwnerId}
+              onUseExtracted={(prefill) => {
+                setAiPrefill(prefill);
+                setShowAiEntry(false);
+                setNotice(
+                  'Extracted details loaded into the form below. Please verify every field before saving.'
+                );
+              }}
+              onCancelExtraction={() => {
+                setAiPrefill(null);
+                setShowAiEntry(false);
+              }}
+            />
+          )}
 
           <MedicineForm
             patients={editableProfiles.length > 1 ? editableProfiles : []}
+            aiPrefill={aiPrefill}
             preselectedPatientId={initialOwnerId}
             fixedOwnerLabel={selectedTarget?.fullName || 'My Profile'}
             canManagePrescriptions={Boolean(selectedTarget?.canManagePrescriptions)}

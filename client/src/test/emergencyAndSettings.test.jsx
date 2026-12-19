@@ -8,6 +8,7 @@ import {
   sanitizePrivacySettings,
   sanitizeUserSettings,
 } from '../services/userSettingsService';
+import { DEFAULT_ROUTINE_TIMES } from '../utils/routineTimes';
 import {
   buildSmsHref,
   buildTelHref,
@@ -115,6 +116,12 @@ describe('Emergency & Contact System + Settings & Accessibility', () => {
         highContrast: true,
         reducedMotion: true,
         language: 'ne',
+        routineTimes: {
+          wakeUpTime: '06:30',
+          lunchTime: '12:30',
+          dinnerTime: '19:00',
+          sleepTime: '22:30',
+        },
       })
     ).toEqual({
       theme: 'dark',
@@ -122,16 +129,23 @@ describe('Emergency & Contact System + Settings & Accessibility', () => {
       highContrast: true,
       reducedMotion: true,
       language: 'ne',
+      routineTimes: {
+        wakeUpTime: '06:30',
+        lunchTime: '12:30',
+        dinnerTime: '19:00',
+        sleepTime: '22:30',
+      },
     });
 
-    // Rejects invalid enum values safely back to defaults
+    // Rejects invalid enum values & invalid routine times safely back to defaults
     expect(
       sanitizeUserSettings({
         theme: 'neon',
         fontSize: 'giant',
         language: 'xx',
+        routineTimes: { wakeUpTime: '99:99' },
       })
-    ).toEqual(DEFAULT_USER_SETTINGS);
+    ).toEqual({ ...DEFAULT_USER_SETTINGS, routineTimes: DEFAULT_ROUTINE_TIMES });
 
     // Privacy defaults stay least-privilege
     expect(sanitizePrivacySettings({})).toEqual(DEFAULT_PRIVACY_SETTINGS);

@@ -65,14 +65,26 @@ export function MedicineDetailsPage() {
       let allowHistory = isOwner;
 
       if (!isOwner) {
-        const [connToMe, connFromMe] = await Promise.all([
-          getConnectionRecord(med.patientId, firebaseUser.uid).catch(() => null),
-          getConnectionRecord(firebaseUser.uid, med.patientId).catch(() => null),
-        ]);
-        const activeConns = [connToMe, connFromMe].filter((c) => c?.accessStatus === 'active');
-        for (const conn of activeConns) {
-          const perms = sanitizePermissions(conn.permissions);
-          if (perms.viewMedicines || perms.editMedicines) allowView = true;
+        // Strictly directional: access to `med.patientId`'s medicine depends ONLY on what
+        // `med.patientId` explicitly granted `firebaseUser.uid` in patientAccess/{owner}_{grantee}.
+        const connToMe = await getConnectionRecord(med.patientId, firebaseUser.uid).catch(
+          () => null
+        );
+        if (connToMe?.accessStatus === 'active') {
+          const perms = sanitizePermissions(connToMe.permissions);
+          if (
+            perms.viewMedicines ||
+            perms.viewMedicineSchedules ||
+            perms.viewReminderStatuses ||
+            perms.viewReminderHistory ||
+            perms.viewAdherenceStats ||
+            perms.viewPrescriptions ||
+            perms.viewRefillInfo ||
+            perms.editMedicines ||
+            perms.recordReminders
+          ) {
+            allowView = true;
+          }
           if (perms.editMedicines) allowEdit = true;
           if (perms.managePrescriptions) allowRx = true;
           if (perms.viewReminderHistory || perms.viewMedicines || perms.editMedicines) {
@@ -129,9 +141,49 @@ export function MedicineDetailsPage() {
         updatedBy: firebaseUser.uid,
         canManagePrescriptions,
       });
+
+      if (formValues.administrationTimes?.length > 0 && updated.status === 'active') {
+        const existingActive = schedules.find((s) => s.status === 'active');
+        const schedulePayload = {
+          frequency: formValues.frequency || updated.frequency,
+          customFrequency: formValues.customFrequency ?? updated.customFrequency ?? '',
+          scheduledTimes: formValues.administrationTimes,
+          daysOfWeek: existingActive?.daysOfWeek || [],
+          startDate: formValues.startDate || updated.startDate,
+          endDate: formValues.endDate ?? updated.endDate ?? '',
+          dosageInstructions: formValues.dosageInstructions || updated.dosageInstructions,
+          timezone:
+            existingActive?.timezone ||
+            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+            'UTC',
+          instructions: formValues.specialInstructions ?? updated.specialInstructions ?? '',
+          requiresPharmacistReview: Boolean(formValues.requiresPharmacistReview),
+        };
+        if (existingActive) {
+          const updatedSch = await updateMedicineSchedule({
+            existingSchedule: existingActive,
+            medicine: updated,
+            formValues: schedulePayload,
+            existingSchedules: schedules,
+            updatedBy: firebaseUser.uid,
+          });
+          setSchedules((prev) =>
+            prev.map((s) => (s.scheduleId === updatedSch.scheduleId ? updatedSch : s))
+          );
+        } else {
+          const createdSch = await createMedicineSchedule({
+            medicine: updated,
+            formValues: schedulePayload,
+            existingSchedules: schedules,
+            createdBy: firebaseUser.uid,
+          });
+          setSchedules((prev) => [...prev, createdSch]);
+        }
+      }
+
       setMedicine(updated);
       setEditOpen(false);
-      setNotice('Medicine details updated and logged to immutable history.');
+      setNotice('Medicine details and reminder times updated.');
       fetchAuditLogsForMedicine(updated.docId || updated.medicineId)
         .then(setAuditLogs)
         .catch(() => {});

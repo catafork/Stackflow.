@@ -1,25 +1,37 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Plus, Save, Trash2 } from 'lucide-react';
+import { CalendarClock, Clock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
+import { usePreferences } from '../../context/PreferencesContext';
 import { AlertBanner } from '../common/AlertBanner';
 import {
   COMMON_TIMEZONES,
   DAYS_OF_WEEK,
+  formatTime12Hour,
   FREQUENCY_OPTIONS,
   getBrowserTimezone,
   validateScheduleForm,
 } from '../../utils/medicineValidation';
+import {
+  describeFrequencyAutoSlots,
+  getAutoTimesForFrequency,
+  matchRoutineSlotLabel,
+  ROUTINE_SLOTS,
+} from '../../utils/routineTimes';
 
-function buildInitialSchedule(initialSchedule, medicine) {
+function buildInitialSchedule(initialSchedule, medicine, routineTimes) {
   const defaultTz = initialSchedule?.timezone || getBrowserTimezone();
+  const freq = initialSchedule?.frequency || medicine?.frequency || 'Once daily';
+  const autoFallback = getAutoTimesForFrequency(freq, routineTimes);
   const initialTimes =
     initialSchedule?.scheduledTimes?.length > 0
       ? [...initialSchedule.scheduledTimes]
       : medicine?.administrationTimes?.length > 0
         ? [...medicine.administrationTimes]
-        : ['08:00'];
+        : autoFallback.length > 0
+          ? autoFallback
+          : [routineTimes.wakeUpTime || '07:00'];
 
   return {
-    frequency: initialSchedule?.frequency || medicine?.frequency || 'Once daily',
+    frequency: freq,
     customFrequency: initialSchedule?.customFrequency || medicine?.customFrequency || '',
     scheduledTimes: initialTimes,
     daysOfWeek: initialSchedule?.daysOfWeek ? [...initialSchedule.daysOfWeek] : [],
@@ -43,13 +55,17 @@ export function MedicineScheduleForm({
   submitting = false,
   serverError = '',
 }) {
+  const { routineTimes } = usePreferences();
   const isEditing = Boolean(initialSchedule);
-  const [values, setValues] = useState(() => buildInitialSchedule(initialSchedule, medicine));
+  const [values, setValues] = useState(() =>
+    buildInitialSchedule(initialSchedule, medicine, routineTimes)
+  );
   const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => {
-    setValues(buildInitialSchedule(initialSchedule, medicine));
+    setValues(buildInitialSchedule(initialSchedule, medicine, routineTimes));
     setFieldErrors({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSchedule, medicine]);
 
   const timezoneOptions = COMMON_TIMEZONES.includes(values.timezone)
@@ -58,9 +74,36 @@ export function MedicineScheduleForm({
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setValues((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
+    setValues((prev) => {
+      const next = { ...prev, [name]: type === 'checkbox' ? checked : value };
+      if (name === 'frequency' && !isEditing) {
+        const autoTimes = getAutoTimesForFrequency(value, routineTimes);
+        if (autoTimes.length > 0) {
+          next.scheduledTimes = autoTimes;
+        }
+      }
+      return next;
+    });
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const handleToggleRoutineChip = (slotTime) => {
+    setValues((prev) => {
+      const exists = prev.scheduledTimes.includes(slotTime);
+      if (exists && prev.scheduledTimes.length <= 1) return prev;
+      const next = exists
+        ? prev.scheduledTimes.filter((t) => t !== slotTime)
+        : [...prev.scheduledTimes, slotTime].sort();
+      return { ...prev, scheduledTimes: next };
+    });
+  };
+
+  const handleAutoSelectTimes = () => {
+    const autoTimes = getAutoTimesForFrequency(values.frequency, routineTimes);
+    if (autoTimes.length > 0) {
+      setValues((prev) => ({ ...prev, scheduledTimes: autoTimes }));
     }
   };
 
@@ -217,43 +260,82 @@ export function MedicineScheduleForm({
       )}
 
       <div className="form-field">
-        <div className="flex-between">
-          <span className="form-label">Daily Scheduled Times (24-Hour) *</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={handleAddTime}
-            disabled={values.scheduledTimes.length >= 12}
-          >
-            <Plus size={15} />
-            <span>Add Time</span>
-          </button>
+        <div className="flex-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <span className="form-label">Daily Scheduled Times (24-Hour) *</span>
+            <div className="field-hint" style={{ marginTop: '0.1rem' }}>
+              {describeFrequencyAutoSlots(values.frequency)}
+            </div>
+          </div>
+          <div className="flex-row" style={{ gap: '0.4rem' }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs"
+              onClick={handleAutoSelectTimes}
+            >
+              <Sparkles size={14} />
+              <span>Auto-Select</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleAddTime}
+              disabled={values.scheduledTimes.length >= 12}
+            >
+              <Plus size={15} />
+              <span>Add Time</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="routine-chip-row" role="group" aria-label="Default routine time presets">
+          {ROUTINE_SLOTS.map((slot) => {
+            const slotTime = routineTimes[slot.key] || slot.defaultTime;
+            const active = values.scheduledTimes.includes(slotTime);
+            return (
+              <button
+                key={slot.key}
+                type="button"
+                className={`routine-chip ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => handleToggleRoutineChip(slotTime)}
+              >
+                <Clock size={13} aria-hidden="true" />
+                <span>{slot.shortLabel}</span>
+                <span className="routine-chip-time">{formatTime12Hour(slotTime)}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="form-stack" style={{ gap: '0.5rem' }}>
-          {values.scheduledTimes.map((timeVal, index) => (
-            <div key={index} className="flex-row">
-              <input
-                aria-label={`Reminder time ${index + 1}`}
-                type="time"
-                className="input"
-                style={{ flex: 1 }}
-                value={timeVal}
-                onChange={(e) => handleTimeChange(index, e.target.value)}
-                required
-              />
-              {values.scheduledTimes.length > 1 && (
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  onClick={() => handleRemoveTime(index)}
-                  aria-label={`Remove reminder time ${index + 1}`}
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-            </div>
-          ))}
+          {values.scheduledTimes.map((timeVal, index) => {
+            const slotLabel = matchRoutineSlotLabel(timeVal, routineTimes);
+            return (
+              <div key={index} className="flex-row" style={{ gap: '0.5rem' }}>
+                <input
+                  aria-label={`Reminder time ${index + 1}`}
+                  type="time"
+                  className="input"
+                  style={{ flex: 1 }}
+                  value={timeVal}
+                  onChange={(e) => handleTimeChange(index, e.target.value)}
+                  required
+                />
+                {slotLabel && <span className="routine-slot-badge">{slotLabel}</span>}
+                {values.scheduledTimes.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={() => handleRemoveTime(index)}
+                    aria-label={`Remove reminder time ${index + 1}`}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
         {fieldErrors.scheduledTimes && (
           <span className="field-error">{fieldErrors.scheduledTimes}</span>

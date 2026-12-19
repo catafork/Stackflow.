@@ -10,8 +10,8 @@ import {
 } from '../utils/validation';
 
 describe('Module 1: Family Connections, Least-Privilege Permissions & Invitations', () => {
-  it('enforces least-privilege defaults across all 17 permission scopes', () => {
-    expect(PERMISSION_KEYS).toHaveLength(17);
+  it('enforces least-privilege defaults across all 19 permission scopes', () => {
+    expect(PERMISSION_KEYS).toHaveLength(19);
     expect(sanitizePermissions(null)).toEqual(EMPTY_PERMISSIONS);
 
     // Least-privilege approval default: only viewBasicInfo starts true
@@ -26,6 +26,8 @@ describe('Module 1: Family Connections, Least-Privilege Permissions & Invitation
     expect(DEFAULT_APPROVAL_PERMISSIONS.recordReminders).toBe(false);
     expect(DEFAULT_APPROVAL_PERMISSIONS.manageRefills).toBe(false);
     expect(DEFAULT_APPROVAL_PERMISSIONS.exportReports).toBe(false);
+    expect(DEFAULT_APPROVAL_PERMISSIONS.viewMedicalReports).toBe(false);
+    expect(DEFAULT_APPROVAL_PERMISSIONS.uploadMedicalReports).toBe(false);
   });
 
   it('classifies invitation codes accurately by expiration, usage limit, and active flag', () => {
@@ -69,10 +71,10 @@ describe('Module 1: Family Connections, Least-Privilege Permissions & Invitation
       />
     );
 
-    expect(screen.getByText(/Allowed · View medicine schedules/i)).toBeInTheDocument();
-    expect(screen.getByText(/Allowed · View medicine & reminder history/i)).toBeInTheDocument();
-    expect(screen.getByText(/Denied · Edit medicine records/i)).toBeInTheDocument();
-    expect(screen.getByText(/Denied · Manage prescriptions/i)).toBeInTheDocument();
+    expect(screen.getByText(/Allowed · Show my Medicines/i)).toBeInTheDocument();
+    expect(screen.getByText(/Allowed · View Reports & History/i)).toBeInTheDocument();
+    expect(screen.getByText(/Denied · Add & Edit Medicines/i)).toBeInTheDocument();
+    expect(screen.getByText(/Denied · Medical Reports & AI OCR/i)).toBeInTheDocument();
   });
 
   it('enables logical read prerequisites when toggling write scopes and supports Family Monitor preset', () => {
@@ -85,7 +87,7 @@ describe('Module 1: Family Connections, Least-Privilege Permissions & Invitation
       />
     );
 
-    fireEvent.click(screen.getByLabelText(/manage prescriptions/i));
+    fireEvent.click(screen.getByLabelText(/add & edit medicines/i));
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
         viewMedicines: true,

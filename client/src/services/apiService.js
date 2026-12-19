@@ -61,6 +61,13 @@ export const apiService = {
     request(`/emergency/contacts${ownerId ? `?ownerId=${encodeURIComponent(ownerId)}` : ''}`, {
       token,
     }),
+  getAiStatus: (token) => request('/ai/status', { token }),
+  analyzeMedicalReport: (token, payload) =>
+    request('/ai/medical-reports/analyze', { method: 'POST', token, body: payload }),
+  extractMedicineFromImage: (token, payload) =>
+    request('/ai/medicines/extract', { method: 'POST', token, body: payload }),
+  deleteMedicalReportOnServer: (token, reportId) =>
+    request(`/medical-reports/${encodeURIComponent(reportId)}`, { method: 'DELETE', token }),
   deleteAccountOnServer: (token) =>
     request('/users/account', { method: 'DELETE', token }),
 };

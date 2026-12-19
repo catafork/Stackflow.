@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
@@ -7,18 +7,21 @@ import {
   Pill,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   User,
   Users,
   XCircle,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { AiMedicineEntryPanel } from '../../components/medicines/AiMedicineEntryPanel';
 import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
 import { MedicineForm } from '../../components/medicines/MedicineForm';
 import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useMedicineDeletionRequests } from '../../hooks/useMedicineDeletionRequests';
@@ -35,7 +38,9 @@ import {
   formatTime12Hour,
   MEDICINE_SORT_OPTIONS,
   MEDICINE_STATUS_FILTERS,
+  normalizeTimes,
 } from '../../utils/medicineValidation';
+import { matchRoutineSlotLabel } from '../../utils/routineTimes';
 
 /**
  * Unified Medicine Management hub available equally to every verified user.
@@ -43,13 +48,18 @@ import {
  * user's medicines according to the exact permissions that user granted them.
  */
 export function MedicinesHubPage() {
+  const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
-  const { activeIncoming, activeOutgoing } = useConnections();
+  const { routineTimes } = usePreferences();
+  const { activeIncoming, activeOutgoing, loading: connectionsLoading } = useConnections();
   const { pendingIncoming: pendingDeleteConfirmations, pendingByMedicineId } =
     useMedicineDeletionRequests();
 
+  const requestedOwner = searchParams.get('ownerId') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | 'schedule' | 'status' | 'delete'
+  const [showHubAiEntry, setShowHubAiEntry] = useState(false);
+  const [hubAiPrefill, setHubAiPrefill] = useState(null);
   const [activeMedicine, setActiveMedicine] = useState(null);
   const [targetStatus, setTargetStatus] = useState('completed');
   const [statusReason, setStatusReason] = useState('');
@@ -68,6 +78,20 @@ export function MedicinesHubPage() {
       }).filter((m) => m.canViewMedicines || m.canEditMedicines),
     [activeIncoming, activeOutgoing, firebaseUser?.uid]
   );
+
+  useEffect(() => {
+    if (!requestedOwner) return;
+    const match = accessibleFamily.find((m) => m.uid === requestedOwner);
+    if (match) setSelectedOwnerId(requestedOwner);
+  }, [requestedOwner, accessibleFamily]);
+
+  // Immediately revoke view if the connected owner turns off "Show my Medicines"
+  useEffect(() => {
+    if (connectionsLoading || selectedOwnerId === 'self') return;
+    if (!accessibleFamily.some((m) => m.uid === selectedOwnerId)) {
+      setSelectedOwnerId('self');
+    }
+  }, [connectionsLoading, selectedOwnerId, accessibleFamily]);
 
   const effectiveOwnerId =
     selectedOwnerId === 'self' ? firebaseUser?.uid : selectedOwnerId;
@@ -92,6 +116,7 @@ export function MedicinesHubPage() {
   const {
     schedules,
     addSchedule,
+    editSchedule,
     refresh: refreshSchedules,
   } = useMedicineSchedules({ patientId: effectiveOwnerId });
 
@@ -127,11 +152,53 @@ export function MedicinesHubPage() {
     setBusy(true);
     try {
       if (modalMode === 'edit' && activeMedicine) {
-        await editMedicine({
+        const updatedMed = await editMedicine({
           existingMedicine: activeMedicine,
           formValues: values,
           canManagePrescriptions,
         });
+
+        // Keep medicineSchedules in sync whenever administrationTimes are set/edited
+        const cleanTimes = normalizeTimes(values.administrationTimes || []);
+        if (cleanTimes.length > 0) {
+          const medId = activeMedicine.docId || activeMedicine.medicineId;
+          const existingActiveSch = schedules.find(
+            (s) => s.medicineId === medId && s.status === 'active'
+          );
+          const schedulePayload = {
+            frequency: values.frequency,
+            customFrequency: values.customFrequency,
+            scheduledTimes: cleanTimes,
+            daysOfWeek: existingActiveSch?.daysOfWeek || [],
+            startDate: values.startDate,
+            endDate: values.endDate,
+            dosageInstructions: values.dosageInstructions,
+            timezone:
+              existingActiveSch?.timezone ||
+              Intl.DateTimeFormat().resolvedOptions().timeZone ||
+              'UTC',
+            instructions: values.specialInstructions,
+            requiresPharmacistReview: values.requiresPharmacistReview,
+          };
+
+          try {
+            if (existingActiveSch) {
+              await editSchedule({
+                existingSchedule: existingActiveSch,
+                medicine: { ...activeMedicine, ...updatedMed },
+                formValues: schedulePayload,
+              });
+            } else {
+              await addSchedule({
+                medicine: { ...activeMedicine, ...updatedMed },
+                formValues: schedulePayload,
+              });
+            }
+            await refreshSchedules();
+          } catch {
+            // Times remain saved on the medicine record and highlighted on the card
+          }
+        }
         setNotice(`Updated ${values.medicineName}.`);
       } else {
         const created = await addMedicine({
@@ -477,6 +544,11 @@ export function MedicinesHubPage() {
             {filteredMedicines.map((med) => {
               const medId = med.docId || med.medicineId;
               const medSchedules = schedules.filter((s) => s.medicineId === medId);
+              const activeMedSchedules = medSchedules.filter((s) => s.status === 'active');
+              const mergedTimes = normalizeTimes([
+                ...(Array.isArray(med.administrationTimes) ? med.administrationTimes : []),
+                ...activeMedSchedules.flatMap((s) => s.scheduledTimes || []),
+              ]);
               const pendingDelete = pendingByMedicineId[medId] || null;
               const isMyMedicine = med.patientId === firebaseUser?.uid;
 
@@ -508,6 +580,38 @@ export function MedicinesHubPage() {
                       </div>
                       <div className="text-muted text-sm">
                         Period: {med.startDate || '—'} to {med.endDate || 'Ongoing'}
+                      </div>
+
+                      {/* Highlighted Reminder Times Strip */}
+                      <div className="med-time-highlight-row" aria-label="Scheduled reminder times">
+                        {mergedTimes.length > 0 ? (
+                          mergedTimes.map((t) => {
+                            const slot = matchRoutineSlotLabel(t, routineTimes);
+                            return (
+                              <span key={t} className="med-time-highlight-chip">
+                                <Clock size={13} aria-hidden="true" />
+                                <span>{formatTime12Hour(t)}</span>
+                                {slot && <span className="med-time-slot-tag">{slot}</span>}
+                              </span>
+                            );
+                          })
+                        ) : (
+                          canEditCurrent &&
+                          med.status === 'active' && (
+                            <button
+                              type="button"
+                              className="med-time-empty-btn"
+                              onClick={() => {
+                                setActionError('');
+                                setActiveMedicine(med);
+                                setModalMode('schedule');
+                              }}
+                            >
+                              <Clock size={13} />
+                              <span>No reminder time set · Add Time</span>
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
 
@@ -598,14 +702,16 @@ export function MedicinesHubPage() {
                     </div>
                   </div>
 
-                  {medSchedules.length > 0 && (
-                    <div className="flex-row">
-                      {medSchedules.map((sch) => (
-                        <span key={sch.docId || sch.scheduleId} className="time-chip">
-                          {(sch.scheduledTimes || []).map(formatTime12Hour).join(', ')} ·{' '}
-                          {sch.status}
-                        </span>
-                      ))}
+                  {medSchedules.some((s) => s.status !== 'active') && (
+                    <div className="flex-row" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {medSchedules
+                        .filter((s) => s.status !== 'active')
+                        .map((sch) => (
+                          <span key={sch.docId || sch.scheduleId} className="time-chip">
+                            {(sch.scheduledTimes || []).map(formatTime12Hour).join(', ')} ·{' '}
+                            {sch.status}
+                          </span>
+                        ))}
                     </div>
                   )}
                 </article>
@@ -623,19 +729,65 @@ export function MedicinesHubPage() {
             ? `Edit ${activeMedicine.medicineName}`
             : `Add Medicine · ${activeOwnerName}`
         }
-        onClose={() => !busy && setModalMode(null)}
+        onClose={() => {
+          if (busy) return;
+          setModalMode(null);
+          setShowHubAiEntry(false);
+          setHubAiPrefill(null);
+        }}
         wide
       >
-        <MedicineForm
-          initialMedicine={modalMode === 'edit' ? activeMedicine : null}
-          preselectedPatientId={effectiveOwnerId}
-          fixedOwnerLabel={activeOwnerName}
-          canManagePrescriptions={canManagePrescriptions}
-          submitting={busy}
-          serverError={actionError}
-          onSubmit={handleSaveMedicine}
-          onCancel={() => setModalMode(null)}
-        />
+        <div className="form-stack">
+          {modalMode === 'add' && (
+            <div className="flex-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span className="text-muted text-sm">
+                Enter manually below or scan a medicine label / prescription with AI.
+              </span>
+              <button
+                type="button"
+                className={`btn ${showHubAiEntry ? 'btn-secondary' : 'btn-primary'} btn-xs`}
+                onClick={() => setShowHubAiEntry((v) => !v)}
+              >
+                <Sparkles size={14} />
+                <span>{showHubAiEntry ? 'Hide AI Scanner' : 'Add Medicine Using AI'}</span>
+              </button>
+            </div>
+          )}
+
+          {modalMode === 'add' && showHubAiEntry && (
+            <AiMedicineEntryPanel
+              ownerId={effectiveOwnerId}
+              onUseExtracted={(prefill) => {
+                setHubAiPrefill(prefill);
+                setShowHubAiEntry(false);
+              }}
+              onCancelExtraction={() => {
+                setHubAiPrefill(null);
+                setShowHubAiEntry(false);
+              }}
+            />
+          )}
+
+          <MedicineForm
+            initialMedicine={modalMode === 'edit' ? activeMedicine : null}
+            aiPrefill={modalMode === 'add' ? hubAiPrefill : null}
+            preselectedPatientId={effectiveOwnerId}
+            fixedOwnerLabel={activeOwnerName}
+            canManagePrescriptions={canManagePrescriptions}
+            submitting={busy}
+            serverError={actionError}
+            onSubmit={async (vals) => {
+              await handleSaveMedicine(vals);
+              setHubAiPrefill(null);
+              setShowHubAiEntry(false);
+            }}
+            onCancel={() => {
+              setModalMode(null);
+              setShowHubAiEntry(false);
+              setHubAiPrefill(null);
+            }}
+          />
+        </div>
       </Modal>
 
       {/* Add Schedule Modal */}

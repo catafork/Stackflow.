@@ -279,12 +279,16 @@ describe('Medicine UI & User-Controlled Permission Gating', () => {
     const onSubmit = vi.fn();
     render(<MedicineScheduleForm medicine={SAMPLE_MEDICINES[0]} onSubmit={onSubmit} />);
 
+    // Twice daily auto-selects Wake-up (07:00) and Dinner (19:30)
+    expect(screen.getByLabelText('Reminder time 1')).toHaveValue('07:00');
+    expect(screen.getByLabelText('Reminder time 2')).toHaveValue('19:30');
+
     fireEvent.click(screen.getByRole('button', { name: /add time/i }));
-    expect(screen.getByLabelText('Reminder time 2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Reminder time 3')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /create medicine schedule/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit.mock.calls[0][0].scheduledTimes).toEqual(['08:00', '20:00']);
+    expect(onSubmit.mock.calls[0][0].scheduledTimes).toEqual(['07:00', '19:30', '20:00']);
   });
 
   it('renders MedicineTable and MedicineDetailsView cleanly', () => {

@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { translate } from '../i18n/translations';
 import {
+  DEFAULT_PRIVACY_SETTINGS,
   DEFAULT_USER_SETTINGS,
+  sanitizePrivacySettings,
   sanitizeUserSettings,
+  savePrivacySettings,
   saveUserSettings,
+  subscribeToPrivacySettings,
   subscribeToUserSettings,
 } from '../services/userSettingsService';
+import { DEFAULT_ROUTINE_TIMES, sanitizeRoutineTimes } from '../utils/routineTimes';
 import { useAuth } from '../hooks/useAuth';
 
 const STORAGE_KEY = 'medi_alarm_user_settings';
@@ -17,7 +22,7 @@ function readLocalSettings() {
   } catch {
     // Ignore storage issues
   }
-  return { ...DEFAULT_USER_SETTINGS };
+  return { ...DEFAULT_USER_SETTINGS, routineTimes: { ...DEFAULT_ROUTINE_TIMES } };
 }
 
 function getSystemTheme() {
@@ -32,6 +37,7 @@ export function PreferencesProvider({ children }) {
   const uid = firebaseUser?.uid || null;
 
   const [settings, setSettings] = useState(readLocalSettings);
+  const [privacy, setPrivacy] = useState(DEFAULT_PRIVACY_SETTINGS);
   const [systemTheme, setSystemTheme] = useState(getSystemTheme);
 
   // Listen to OS dark/light preference changes for 'system' mode
@@ -47,16 +53,30 @@ export function PreferencesProvider({ children }) {
     };
   }, []);
 
-  // Synchronize settings live from Firestore `userSettings/{uid}` across devices
+  // Synchronize settings & privacy defaults live from Firestore across devices
   useEffect(() => {
-    if (!uid) return undefined;
-    return subscribeToUserSettings(
+    if (!uid) {
+      setPrivacy(DEFAULT_PRIVACY_SETTINGS);
+      return undefined;
+    }
+    const unsubSettings = subscribeToUserSettings(
       uid,
       (remoteSettings) => {
         setSettings(remoteSettings);
       },
       () => {}
     );
+    const unsubPrivacy = subscribeToPrivacySettings(
+      uid,
+      (remotePrivacy) => {
+        setPrivacy(remotePrivacy);
+      },
+      () => {}
+    );
+    return () => {
+      unsubSettings();
+      unsubPrivacy();
+    };
   }, [uid]);
 
   const resolvedTheme = settings.theme === 'system' ? systemTheme : settings.theme;
@@ -66,7 +86,10 @@ export function PreferencesProvider({ children }) {
     const root = document.documentElement;
     root.setAttribute('data-theme', resolvedTheme);
     root.setAttribute('data-font-size', settings.fontSize);
-    root.setAttribute('data-large-text', String(settings.fontSize === 'large' || settings.fontSize === 'xlarge'));
+    root.setAttribute(
+      'data-large-text',
+      String(settings.fontSize === 'large' || settings.fontSize === 'xlarge')
+    );
     root.setAttribute('data-high-contrast', String(settings.highContrast));
     root.setAttribute('data-reduced-motion', String(settings.reducedMotion));
     root.setAttribute('lang', settings.language);
@@ -80,7 +103,14 @@ export function PreferencesProvider({ children }) {
 
   const updateSettings = useCallback(
     async (patch) => {
-      const next = sanitizeUserSettings({ ...settings, ...patch });
+      const merged = {
+        ...settings,
+        ...patch,
+        routineTimes: patch?.routineTimes
+          ? sanitizeRoutineTimes({ ...settings.routineTimes, ...patch.routineTimes })
+          : sanitizeRoutineTimes(settings.routineTimes),
+      };
+      const next = sanitizeUserSettings(merged);
       setSettings(next);
       if (uid) {
         try {
@@ -94,6 +124,33 @@ export function PreferencesProvider({ children }) {
     [settings, uid]
   );
 
+  const updateRoutineTimes = useCallback(
+    async (routinePatch) => {
+      const nextRoutine = sanitizeRoutineTimes({
+        ...settings.routineTimes,
+        ...routinePatch,
+      });
+      return updateSettings({ routineTimes: nextRoutine });
+    },
+    [settings.routineTimes, updateSettings]
+  );
+
+  const updatePrivacy = useCallback(
+    async (patch) => {
+      const next = sanitizePrivacySettings({ ...privacy, ...patch });
+      setPrivacy(next);
+      if (uid) {
+        try {
+          await savePrivacySettings(uid, next);
+        } catch {
+          // Non-fatal offline fallback
+        }
+      }
+      return next;
+    },
+    [privacy, uid]
+  );
+
   const t = useCallback(
     (key, fallback = '') => translate(settings.language, key, fallback),
     [settings.language]
@@ -102,12 +159,24 @@ export function PreferencesProvider({ children }) {
   const value = useMemo(
     () => ({
       settings,
+      routineTimes: settings.routineTimes || DEFAULT_ROUTINE_TIMES,
+      privacy,
       resolvedTheme,
       language: settings.language,
       updateSettings,
+      updateRoutineTimes,
+      updatePrivacy,
       t,
     }),
-    [settings, resolvedTheme, updateSettings, t]
+    [
+      settings,
+      privacy,
+      resolvedTheme,
+      updateSettings,
+      updateRoutineTimes,
+      updatePrivacy,
+      t,
+    ]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
@@ -118,9 +187,13 @@ export function usePreferences() {
   if (!ctx) {
     return {
       settings: DEFAULT_USER_SETTINGS,
+      routineTimes: DEFAULT_ROUTINE_TIMES,
+      privacy: DEFAULT_PRIVACY_SETTINGS,
       resolvedTheme: 'light',
       language: 'en',
       updateSettings: async (p) => sanitizeUserSettings(p),
+      updateRoutineTimes: async (p) => sanitizeRoutineTimes(p),
+      updatePrivacy: async (p) => sanitizePrivacySettings(p),
       t: (key, fallback = '') => translate('en', key, fallback),
     };
   }

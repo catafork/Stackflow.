@@ -39,6 +39,12 @@ export function useMedicines({
   const [endDateTo, setEndDateTo] = useState('');
   const [sortBy, setSortBy] = useState('newest');
 
+  // Keep internal patientFilter in sync when caller switches between My Medicines
+  // and a connected family member's medicines (prevents stale filtering on old UID).
+  useEffect(() => {
+    setPatientFilter(patientId || 'all');
+  }, [patientId]);
+
   const ownerIdsKey = useMemo(() => {
     if (patientId) return patientId;
     if (Array.isArray(ownerIds)) return [...new Set(ownerIds.filter(Boolean))].sort().join(',');
@@ -163,14 +169,32 @@ export function useMedicines({
     [medicines, schedules]
   );
 
+  const activePatientFilter = patientId || patientFilter;
+
   const filteredMedicines = useMemo(
     () =>
       filterAndSortMedicines(
         medicines,
-        { search, statusFilter, patientFilter, startDateFrom, endDateTo, sortBy },
+        {
+          search,
+          statusFilter,
+          patientFilter: activePatientFilter,
+          startDateFrom,
+          endDateTo,
+          sortBy,
+        },
         patientMap
       ),
-    [medicines, search, statusFilter, patientFilter, startDateFrom, endDateTo, sortBy, patientMap]
+    [
+      medicines,
+      search,
+      statusFilter,
+      activePatientFilter,
+      startDateFrom,
+      endDateTo,
+      sortBy,
+      patientMap,
+    ]
   );
 
   const resetFilters = useCallback(() => {

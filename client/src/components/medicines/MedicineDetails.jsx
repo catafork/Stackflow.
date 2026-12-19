@@ -132,9 +132,16 @@ export function MedicineDetailsView({
             </li>
             {medicine.administrationTimes?.length > 0 && (
               <li className="info-row">
-                <span className="info-key">Administration Times</span>
+                <span className="info-key">Reminder Times</span>
                 <span className="info-val">
-                  {medicine.administrationTimes.map(formatTime12Hour).join(', ')}
+                  <span className="med-time-highlight-row" style={{ marginTop: 0 }}>
+                    {medicine.administrationTimes.map((t) => (
+                      <span key={t} className="med-time-highlight-chip">
+                        <Clock size={13} aria-hidden="true" />
+                        <span>{formatTime12Hour(t)}</span>
+                      </span>
+                    ))}
+                  </span>
                 </span>
               </li>
             )}

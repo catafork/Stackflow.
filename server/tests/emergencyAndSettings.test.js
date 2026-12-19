@@ -104,5 +104,8 @@ describe('Emergency & Contact System + Settings & Accessibility — Server & Rul
     );
     assert.ok(rulesText.includes("request.resource.data.language in ['en', 'ne']"));
     assert.ok(rulesText.includes('match /privacySettings/{userId}'));
+    assert.ok(rulesText.includes("hasPermission(resource.data.userId, 'viewAdherenceStats')"));
+    assert.ok(rulesText.includes("hasPermission(resource.data.patientId, 'viewAdherenceStats')"));
+    assert.ok(rulesText.includes("hasPermission(resource.data.userId, 'viewRefillInfo')"));
   });
 });

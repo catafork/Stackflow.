@@ -21,6 +21,8 @@ export const PERMISSION_KEYS = [
   'recordReminders',
   'manageRefills',
   'exportReports',
+  'viewMedicalReports',
+  'uploadMedicalReports',
 ];
 
 export const EMPTY_PERMISSIONS = {
@@ -41,6 +43,8 @@ export const EMPTY_PERMISSIONS = {
   recordReminders: false,
   manageRefills: false,
   exportReports: false,
+  viewMedicalReports: false,
+  uploadMedicalReports: false,
 };
 
 export function sanitizeText(value, maxLength = 200) {
