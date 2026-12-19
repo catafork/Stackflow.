@@ -313,8 +313,10 @@ export async function deactivateCareInvite(inviteCode) {
 export async function deleteUserRecordsClient(uid) {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'users', uid));
+  batch.delete(doc(db, 'userSettings', uid));
+  batch.delete(doc(db, 'privacySettings', uid));
 
-  const [ownedAccess, grantedAccess, invites] = await Promise.all([
+  const [ownedAccess, grantedAccess, invites, emergencyContacts] = await Promise.all([
     getDocs(query(collection(db, 'patientAccess'), where('ownerId', '==', uid))).catch(() => ({
       docs: [],
     })),
@@ -324,11 +326,15 @@ export async function deleteUserRecordsClient(uid) {
     getDocs(query(collection(db, 'careInvites'), where('patientId', '==', uid))).catch(() => ({
       docs: [],
     })),
+    getDocs(query(collection(db, 'emergencyContacts'), where('ownerId', '==', uid))).catch(() => ({
+      docs: [],
+    })),
   ]);
 
   ownedAccess.docs.forEach((d) => batch.delete(d.ref));
   grantedAccess.docs.forEach((d) => batch.delete(d.ref));
   invites.docs.forEach((d) => batch.delete(d.ref));
+  emergencyContacts.docs.forEach((d) => batch.delete(d.ref));
 
   await batch.commit();
 

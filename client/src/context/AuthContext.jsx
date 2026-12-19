@@ -37,9 +37,9 @@ export function AuthProvider({ children }) {
     setPendingAuthFlowState(Boolean(flag));
   }, []);
 
+  // Visual accessibility attributes (theme, font-size, high-contrast, reduced-motion, lang)
+  // are applied centrally by PreferencesProvider; AuthContext retains lightweight local fallback.
   useEffect(() => {
-    document.documentElement.setAttribute('data-large-text', String(accessibility.largeText));
-    document.documentElement.setAttribute('data-high-contrast', String(accessibility.highContrast));
     try {
       localStorage.setItem(ACCESSIBILITY_KEY, JSON.stringify(accessibility));
     } catch {

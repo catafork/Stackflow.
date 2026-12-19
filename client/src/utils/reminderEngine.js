@@ -28,6 +28,8 @@ export const DEFAULT_REMINDER_PREFERENCES = {
   webPushEnabled: false,
   soundEnabled: true,
   soundTone: 'gentle_chime',
+  soundVolume: 80,
+  vibrationEnabled: true,
   snoozeDurationMinutes: 10,
   maxSnoozeAttempts: 3,
   missedWindowMinutes: 60,
@@ -450,6 +452,7 @@ export function sanitizeReminderPreferences(raw = {}, fallbackTimezone = null) {
   const snoozeDuration = Number(raw?.snoozeDurationMinutes);
   const maxSnooze = Number(raw?.maxSnoozeAttempts);
   const missedWindow = Number(raw?.missedWindowMinutes);
+  const volume = Number(raw?.soundVolume);
 
   return {
     notificationsEnabled:
@@ -464,6 +467,14 @@ export function sanitizeReminderPreferences(raw = {}, fallbackTimezone = null) {
     soundTone: validTones.has(raw?.soundTone)
       ? raw.soundTone
       : DEFAULT_REMINDER_PREFERENCES.soundTone,
+    soundVolume:
+      Number.isFinite(volume) && volume >= 0 && volume <= 100
+        ? Math.round(volume)
+        : DEFAULT_REMINDER_PREFERENCES.soundVolume,
+    vibrationEnabled:
+      raw?.vibrationEnabled !== undefined
+        ? Boolean(raw.vibrationEnabled)
+        : DEFAULT_REMINDER_PREFERENCES.vibrationEnabled,
     snoozeDurationMinutes:
       Number.isFinite(snoozeDuration) && snoozeDuration >= 1 && snoozeDuration <= 60
         ? Math.round(snoozeDuration)

@@ -20,6 +20,7 @@ import {
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
 import { useAuth } from '../../hooks/useAuth';
+import { useEmergencyContacts } from '../../hooks/useEmergencyContacts';
 import {
   getActiveCareInvites,
   updateUserProfile,
@@ -39,6 +40,10 @@ const TAG_ICONS = {
 
 export function ProfilePage() {
   const { firebaseUser, userProfile, setUserProfile } = useAuth();
+  const { primaryContact, contacts: emergencyContacts } = useEmergencyContacts(
+    firebaseUser?.uid || null,
+    Boolean(firebaseUser?.uid)
+  );
   const fileInputRef = useRef(null);
 
   const [editOpen, setEditOpen] = useState(false);
@@ -299,20 +304,20 @@ export function ProfilePage() {
           <ChevronRight size={18} color="var(--text-muted)" />
         </Link>
 
-        <button type="button" className="care-menu-row" onClick={() => setEditOpen(true)}>
+        <Link to="/emergency" className="care-menu-row">
           <div className="care-menu-left">
             <HeartPulse size={22} color="#dc2626" />
             <div>
-              <div className="care-menu-title">Emergency Contact &amp; Care Details</div>
+              <div className="care-menu-title">Emergency Contacts &amp; Quick Call</div>
               <div className="care-menu-sub">
-                {userProfile?.emergencyContact
-                  ? `Emergency: ${userProfile.emergencyContact}`
-                  : 'Add emergency contact, DOB & residential address'}
+                {primaryContact
+                  ? `Primary: ${primaryContact.fullName} (${primaryContact.phoneNumber}) · ${emergencyContacts.length} saved`
+                  : 'Add primary & secondary contacts for one-tap manual calling'}
               </div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />
-        </button>
+        </Link>
 
         <Link to="/reports?tab=connected" className="care-menu-row">
           <div className="care-menu-left">
@@ -351,8 +356,10 @@ export function ProfilePage() {
           <div className="care-menu-left">
             <Settings size={22} color="#475569" />
             <div>
-              <div className="care-menu-title">Account Settings &amp; Security</div>
-              <div className="care-menu-sub">Password, text size, contrast &amp; account deletion</div>
+              <div className="care-menu-title">Settings &amp; Accessibility</div>
+              <div className="care-menu-sub">
+                Dark mode, font size, Nepali/English, sound, privacy &amp; security
+              </div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--text-muted)" />

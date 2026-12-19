@@ -8,10 +8,12 @@ import {
   Clock,
   Cloud,
   Package,
+  PhoneCall,
   PlusCircle,
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { DeletionRequestsBanner } from '../../components/medicines/DeletionRequestsBanner';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useMedicineDeletionRequests } from '../../hooks/useMedicineDeletionRequests';
@@ -39,6 +41,7 @@ function getInitials(name = 'U') {
 
 export function UnifiedDashboard() {
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const { pendingIncoming, activeIncoming, activeOutgoing } = useConnections();
   const { pendingIncoming: pendingDeleteConfirmations } = useMedicineDeletionRequests();
 
@@ -160,13 +163,13 @@ export function UnifiedDashboard() {
       {/* Clean Greeting Header */}
       <div className="home-greeting">
         <div>
-          <h1>Hello, {firstName}</h1>
+          <h1>{t('home.hello')}, {firstName}</h1>
           <p className="home-greeting-date">{todayFormatted}</p>
         </div>
 
         <Link to="/medicines/new" className="btn btn-primary btn-sm">
           <PlusCircle size={16} />
-          <span>Add Medicine</span>
+          <span>{t('home.addMedicine')}</span>
         </Link>
       </div>
 
@@ -311,27 +314,31 @@ export function UnifiedDashboard() {
         </div>
       </section>
 
-      {/* 3. Quick Actions (2x2 Soft Pastel Tiles) */}
+      {/* 3. Quick Actions (Soft Pastel Tiles incl. 1-Tap Emergency) */}
       <section className="mb-2" aria-label="Quick actions">
         <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.15rem', fontWeight: 800 }}>
-          Quick Actions
+          {t('home.quickActions')}
         </h2>
-        <div className="quick-actions-grid">
+        <div className="quick-actions-grid-5">
           <Link to="/medicines/new" className="quick-action-tile qa-blue">
             <PlusCircle size={20} />
-            <span>Add Medicine</span>
+            <span>{t('home.addMedicine')}</span>
           </Link>
           <Link to="/reminders" className="quick-action-tile qa-mint">
             <CheckCircle2 size={20} />
-            <span>Reminders</span>
+            <span>{t('home.reminders')}</span>
           </Link>
           <Link to="/reports" className="quick-action-tile qa-green">
             <BarChart3 size={20} />
-            <span>Reports</span>
+            <span>{t('home.reports')}</span>
           </Link>
-          <Link to="/refills" className="quick-action-tile qa-rose">
+          <Link to="/refills" className="quick-action-tile qa-blue">
             <Package size={20} />
-            <span>Refills</span>
+            <span>{t('home.refills')}</span>
+          </Link>
+          <Link to="/emergency" className="quick-action-tile qa-rose">
+            <PhoneCall size={20} />
+            <span>{t('nav.emergency')}</span>
           </Link>
         </div>
       </section>
@@ -340,10 +347,10 @@ export function UnifiedDashboard() {
       <section aria-label="Today's medicines">
         <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
-            Today&apos;s Medicines
+            {t('home.todaysMedicines')}
           </h2>
           <Link to="/reminders" style={{ fontWeight: 700, fontSize: '0.92rem' }}>
-            View All
+            {t('home.viewAll')}
           </Link>
         </div>
 

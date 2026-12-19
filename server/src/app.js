@@ -7,6 +7,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import connectionRoutes from './routes/connectionRoutes.js';
+import emergencyRoutes from './routes/emergencyRoutes.js';
 import healthRoutes from './routes/healthRoutes.js';
 import medicineRoutes from './routes/medicineRoutes.js';
 import messageRoutes from './routes/messageRoutes.js';
@@ -66,6 +67,7 @@ export function createApp() {
   app.use('/api/messages', messageRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/connections', connectionRoutes);
+  app.use('/api/emergency', emergencyRoutes);
   app.use('/api/admin', adminRoutes);
 
   app.use(notFoundHandler);

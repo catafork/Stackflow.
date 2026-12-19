@@ -16,7 +16,7 @@ import {
   showBrowserReminderNotification,
   subscribeToForegroundFcmMessages,
 } from '../../services/notificationService';
-import { playAlarmTone } from '../../utils/alarmAudio';
+import { playAlarmTone, triggerVibration } from '../../utils/alarmAudio';
 import { formatTime12Hour } from '../../utils/medicineValidation';
 import {
   formatReminderClockTime,
@@ -74,7 +74,12 @@ export function MedicineAlarmOverlay() {
     let unsub = () => {};
     subscribeToForegroundFcmMessages((payload) => {
       if (preferences.soundEnabled && !mutedSession) {
-        playAlarmTone(preferences.soundTone);
+        playAlarmTone(preferences.soundTone, {
+          volume: (preferences.soundVolume ?? 80) / 100,
+        });
+      }
+      if (preferences.vibrationEnabled && !mutedSession) {
+        triggerVibration();
       }
       if (preferences.notificationsEnabled && payload?.notification?.title) {
         showBrowserReminderNotification({
@@ -144,7 +149,12 @@ export function MedicineAlarmOverlay() {
     }
 
     if (newlyTriggered && preferences.soundEnabled && !mutedSession) {
-      playAlarmTone(preferences.soundTone);
+      playAlarmTone(preferences.soundTone, {
+        volume: (preferences.soundVolume ?? 80) / 100,
+      });
+    }
+    if (newlyTriggered && preferences.vibrationEnabled && !mutedSession) {
+      triggerVibration();
     }
   }, [
     isEligible,
@@ -155,6 +165,8 @@ export function MedicineAlarmOverlay() {
     preferences.notifyOnDue,
     preferences.soundEnabled,
     preferences.soundTone,
+    preferences.soundVolume,
+    preferences.vibrationEnabled,
     mutedSession,
     navigate,
   ]);

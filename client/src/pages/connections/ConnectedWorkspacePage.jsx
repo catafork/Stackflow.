@@ -8,6 +8,7 @@ import {
   History,
   Lock,
   MessageSquare,
+  PhoneCall,
   Pill,
   Plus,
   ShieldCheck,
@@ -23,6 +24,7 @@ import { MedicineForm } from '../../components/medicines/MedicineForm';
 import { MedicineScheduleForm } from '../../components/medicines/MedicineScheduleForm';
 import { ReminderCard } from '../../components/reminders/ReminderCard';
 import { useAuth } from '../../hooks/useAuth';
+import { useEmergencyContacts } from '../../hooks/useEmergencyContacts';
 import { useReminders } from '../../hooks/useReminders';
 import { subscribeToConnectionRecord } from '../../services/connectionService';
 import { fetchAuditLogsForPatient } from '../../services/medicineAuditService';
@@ -44,6 +46,11 @@ import { getUserProfile } from '../../services/userService';
 import {
   computeCompletionStats,
 } from '../../utils/adherenceEngine';
+import {
+  buildSmsHref,
+  buildTelHref,
+  formatPhoneDisplay,
+} from '../../utils/emergencyValidation';
 import {
   AUDIT_ACTION_LABELS,
   formatTime12Hour,
@@ -99,6 +106,11 @@ export function ConnectedWorkspacePage() {
 
   const isActive = connection?.accessStatus === 'active';
   const perms = sanitizePermissions(connection?.permissions);
+
+  const { contacts: authorizedEmergencyContacts } = useEmergencyContacts(
+    ownerId,
+    isActive && perms.viewEmergencyContact
+  );
 
   const canViewReminders =
     isActive &&
@@ -500,30 +512,89 @@ export function ConnectedWorkspacePage() {
 
         <div className="card">
           <div className="card-top">
-            <h2 className="card-title">Emergency Contact</h2>
+            <h2 className="card-title">Emergency Contacts</h2>
             <ShieldCheck size={20} color="#0f766e" />
           </div>
           {perms.viewEmergencyContact ? (
-            <ul className="info-list">
-              <li className="info-row">
-                <span className="info-key">Contact Name</span>
-                <span className="info-val">
-                  {ownerProfile?.emergencyContact?.name || 'Not provided'}
-                </span>
-              </li>
-              <li className="info-row">
-                <span className="info-key">Contact Phone</span>
-                <span className="info-val">
-                  {ownerProfile?.emergencyContact?.phoneNumber || 'Not provided'}
-                </span>
-              </li>
-              <li className="info-row">
-                <span className="info-key">Relationship</span>
-                <span className="info-val">
-                  {ownerProfile?.emergencyContact?.relationship || 'Not provided'}
-                </span>
-              </li>
-            </ul>
+            authorizedEmergencyContacts.length > 0 ? (
+              <div className="form-stack" style={{ gap: '0.65rem' }}>
+                {authorizedEmergencyContacts.map((c) => (
+                  <div
+                    key={c.contactId}
+                    style={{
+                      padding: '0.75rem 0.85rem',
+                      borderRadius: '14px',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--surface-muted)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '0.65rem',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <div className="flex-row" style={{ gap: '0.45rem' }}>
+                        <strong>{c.fullName}</strong>
+                        <span
+                          className={`badge ${
+                            c.priority === 'primary' ? 'badge-danger' : 'badge-neutral'
+                          }`}
+                        >
+                          {c.priority}
+                        </span>
+                      </div>
+                      <div className="text-muted text-sm">
+                        {c.relationship || 'Emergency Contact'} · {formatPhoneDisplay(c.phoneNumber)}
+                      </div>
+                    </div>
+                    <div className="flex-row" style={{ gap: '0.4rem' }}>
+                      {buildTelHref(c.phoneNumber) && (
+                        <a
+                          href={buildTelHref(c.phoneNumber)}
+                          className="btn btn-danger btn-xs"
+                          aria-label={`Call ${c.fullName}`}
+                        >
+                          <PhoneCall size={13} />
+                          <span>Call</span>
+                        </a>
+                      )}
+                      {buildSmsHref(c.phoneNumber) && (
+                        <a
+                          href={buildSmsHref(c.phoneNumber)}
+                          className="btn btn-secondary btn-xs"
+                          aria-label={`SMS ${c.fullName}`}
+                        >
+                          <MessageSquare size={13} />
+                          <span>SMS</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <ul className="info-list">
+                <li className="info-row">
+                  <span className="info-key">Contact Name</span>
+                  <span className="info-val">
+                    {ownerProfile?.emergencyContact?.name || 'Not provided'}
+                  </span>
+                </li>
+                <li className="info-row">
+                  <span className="info-key">Contact Phone</span>
+                  <span className="info-val">
+                    {ownerProfile?.emergencyContact?.phoneNumber || 'Not provided'}
+                  </span>
+                </li>
+                <li className="info-row">
+                  <span className="info-key">Relationship</span>
+                  <span className="info-val">
+                    {ownerProfile?.emergencyContact?.relationship || 'Not provided'}
+                  </span>
+                </li>
+              </ul>
+            )
           ) : (
             <div className="section-subcard text-muted text-sm flex-row">
               <Lock size={16} />

@@ -4,6 +4,7 @@ import { Navbar } from './components/common/Navbar';
 import { GuestOnlyRoute, ProtectedRoute } from './components/protected/ProtectedRoute';
 import { MedicineAlarmOverlay } from './components/reminders/MedicineAlarmOverlay';
 import { AuthProvider } from './context/AuthContext';
+import { PreferencesProvider } from './context/PreferencesContext';
 import { isFirebaseConfigured, missingConfigKeys } from './firebase/firebaseConfig';
 import { HomeRedirect } from './pages/HomeRedirect';
 import { AccountRestrictedPage } from './pages/auth/AccountRestrictedPage';
@@ -18,6 +19,7 @@ import { ConnectedWorkspacePage } from './pages/connections/ConnectedWorkspacePa
 import { ConnectionsPage } from './pages/connections/ConnectionsPage';
 import { AdminDashboard } from './pages/dashboard/AdminDashboard';
 import { UnifiedDashboard } from './pages/dashboard/UnifiedDashboard';
+import { EmergencyPage } from './pages/emergency/EmergencyPage';
 import { AddMedicinePage } from './pages/medicines/AddMedicine';
 import { MedicineDetailsPage } from './pages/medicines/MedicineDetails';
 import { MedicineHistoryPage } from './pages/medicines/MedicineHistory';
@@ -236,6 +238,15 @@ export function AppRoutes() {
             }
           />
 
+          <Route
+            path="/emergency"
+            element={
+              <ProtectedRoute>
+                <EmergencyPage />
+              </ProtectedRoute>
+            }
+          />
+
           {/* Admin Console */}
           <Route
             path="/dashboard/admin"
@@ -291,7 +302,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <PreferencesProvider>
+          <AppRoutes />
+        </PreferencesProvider>
       </AuthProvider>
     </BrowserRouter>
   );

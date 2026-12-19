@@ -44,6 +44,12 @@ A full-stack healthcare reminder and care-coordination platform built with **Rea
    - Supports all 5 refill statuses (**Sufficient Supply**, **Refill Soon**, **Refill Required**, **Out of Stock**, **Estimate Unavailable** — never inventing estimates for PRN/irregular schedules), transactional **Mark as Refilled** (`medicineRefillHistory`), manual **Inventory Adjustments** (`inventoryAdjustments`), deduplicated refill alerts (`category: 'refill'`), and permission-gated family monitoring (`viewRefillInfo` / `manageRefills`).
 9. **Reports & Analytics System (`/reports`):**
    - Centralized analytics dashboard with reusable date presets (**Today**, **Yesterday**, **This Week**, **Last Week**, **This Month**, **Last Month**, **Custom Range**), SVG visualizations (Taken/Skipped/Missed Doughnut, Daily Stacked Activity Bar Chart, Weekly/Monthly Adherence Trend Line Chart, Medicine Comparison Bars, Refill Status Overview), Daily/Weekly/Monthly reports, Authorized Connected Users Overview (Family Monitoring & Pharmacist-tagged care monitoring strictly by granted permissions), and permission-gated CSV & printable PDF export (`exportReports`).
+10. **Emergency & Contact System (`/emergency`):**
+   - Manage multiple external or explicitly selected connected-family emergency contacts (`emergencyContacts/{contactId}`) with Primary/Secondary priority ordering, phone validation/formatting, and user-initiated **Call (`tel:`)**, **SMS (`sms:`)**, **Copy Number**, and in-app **Chat** quick-contact cards.
+   - Being connected never automatically adds someone as an emergency contact; visibility to connected users requires explicit `viewEmergencyContact` permission enforced in Firestore Rules and backend APIs.
+   - Strictly a manual contact & assistance interface — does **not** automatically detect emergencies, place automatic calls, dispatch ambulances, or replace professional emergency services.
+11. **Centralized Settings & Accessibility (`/settings`):**
+   - 9-section responsive dashboard: **Profile Settings** (photo, full name, optional username, editable Patient/Family Member/Pharmacist tag), **Account & Security** (re-authenticated password change, password reset, email verification, linked providers, revoke other sessions), **Notification Settings** (all 9 toggles, lock-screen preview privacy, FCM devices), **Sound & Alarm Settings** (tone picker, preview, volume slider, vibration toggle where supported, snooze/timezone), **Appearance** (**Light / Dark / System Default** synced across devices), **Accessibility** (**Small / Default / Large / Extra Large** font scale, High Contrast, Reduced Motion), **Language** (**English** & **नेपाली / Nepali** centralized i18n), **Privacy & Permissions** (live `PermissionMatrix` + `privacySettings` defaults), and **Account Management** (Personal Data JSON export, documented deletion/retention policy, logout, re-authenticated permanent account deletion).
 
 ---
 
@@ -55,6 +61,7 @@ A full-stack healthcare reminder and care-coordination platform built with **Rea
 - `notifications/{notificationId}` · `notificationPreferences/{userId}` · `notificationTokens/{tokenId}`
 - `conversations/{conversationId}` · `conversations/{conversationId}/messages/{messageId}` · `userPresence/{userId}`
 - `medicineInventory/{medicineId}` · `medicineRefillHistory/{refillId}` · `inventoryAdjustments/{adjustmentId}` · `adherenceSummaries/{summaryId}` · `analyticsSummaries/{summaryId}`
+- `emergencyContacts/{contactId}` · `userSettings/{userId}` · `privacySettings/{userId}`
 
 ---
 
@@ -83,8 +90,10 @@ npm install --prefix functions
 
 ---
 
-## Known Web Platform Limitations
+## Known Web Platform & Emergency Limitations
 
+- **Emergency Contacts are Manual Only:** The Emergency & Contact interface only helps users quickly call or message their chosen emergency contacts (`tel:` / `sms:`). It never performs automatic emergency detection, automatic calling, ambulance dispatch, or medical diagnosis, and is not a replacement for local emergency services.
+- **Browser Sound, Volume & Vibration:** Web browsers cannot override hardware device mute switches, guarantee vibration on unsupported desktop/iOS devices, or guarantee audio alarms when the browser is fully closed.
 - Web browsers and mobile OS power management (especially when the browser process is completely closed or Do Not Disturb is active) may delay or suppress background web push notifications and audio chimes; guaranteed wake-from-sleep alarms require a native mobile app.
 - Cloud Scheduler functions (`generateDailyReminders`, `processDueReminders`) require the Firebase Blaze plan to run unattended in the cloud; while the app is open (or with Express `ENABLE_REMINDER_WORKER=true`), real-time Firestore listeners and client/Express sync continue operating seamlessly.
 

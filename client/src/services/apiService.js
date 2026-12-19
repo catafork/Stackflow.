@@ -55,6 +55,12 @@ export const apiService = {
   updateSchedule: (token, scheduleId, payload) =>
     request(`/medicines/schedules/${scheduleId}`, { method: 'PATCH', token, body: payload }),
   listAuditLogs: (token) => request('/medicines/audit/logs', { token }),
+  revokeOtherSessions: (token) =>
+    request('/users/revoke-sessions', { method: 'POST', token }),
+  listEmergencyContacts: (token, ownerId = '') =>
+    request(`/emergency/contacts${ownerId ? `?ownerId=${encodeURIComponent(ownerId)}` : ''}`, {
+      token,
+    }),
   deleteAccountOnServer: (token) =>
     request('/users/account', { method: 'DELETE', token }),
 };

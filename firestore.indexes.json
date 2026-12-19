@@ -178,6 +178,14 @@
         { "fieldPath": "requestedBy", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "emergencyContacts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "priorityOrder", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

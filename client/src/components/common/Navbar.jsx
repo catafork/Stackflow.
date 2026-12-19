@@ -6,13 +6,17 @@ import {
   Home,
   LogOut,
   MessageSquare,
+  Moon,
+  PhoneCall,
   Pill,
   Settings,
+  Sun,
   Type,
   User,
   Users,
 } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { usePresenceHeartbeat, useUnreadMessagesBadge } from '../../hooks/useMessaging';
 import { logoutUser } from '../../services/authService';
@@ -20,7 +24,8 @@ import { getDashboardPathForUser, getProfileTagLabel } from '../../utils/validat
 import { NotificationPopover } from '../notifications/NotificationPopover';
 
 export function Navbar() {
-  const { firebaseUser, userProfile, accessibility, toggleAccessibility } = useAuth();
+  const { firebaseUser, userProfile } = useAuth();
+  const { settings, resolvedTheme, updateSettings, t } = usePreferences();
   const unreadMessages = useUnreadMessagesBadge();
   const navigate = useNavigate();
   const location = useLocation();
@@ -95,19 +100,19 @@ export function Navbar() {
             <nav className="nav-primary" aria-label="Main Navigation">
               <NavLink to="/dashboard" className="nav-link" end>
                 <Home size={16} />
-                <span>Home</span>
+                <span>{t('nav.home')}</span>
               </NavLink>
               <NavLink to="/medicines" className="nav-link">
                 <Pill size={16} />
-                <span>Medicines</span>
+                <span>{t('nav.medicines')}</span>
               </NavLink>
               <NavLink to="/connections" className="nav-link">
                 <Users size={16} />
-                <span>Family</span>
+                <span>{t('nav.family')}</span>
               </NavLink>
               <NavLink to="/messages" className="nav-link">
                 <MessageSquare size={16} />
-                <span>Messages</span>
+                <span>{t('nav.messages')}</span>
                 {unreadMessages > 0 && (
                   <span className="unread-badge-red">
                     {unreadMessages > 99 ? '99+' : unreadMessages}
@@ -116,7 +121,7 @@ export function Navbar() {
               </NavLink>
               <NavLink to="/profile" className="nav-link">
                 <User size={16} />
-                <span>Profile</span>
+                <span>{t('nav.profile')}</span>
               </NavLink>
             </nav>
           )}
@@ -164,34 +169,68 @@ export function Navbar() {
 
                         <Link to="/profile" className="nav-dropdown-item" role="menuitem">
                           <User size={16} />
-                          <span>Profile &amp; Care Hub</span>
+                          <span>{t('nav.profile')}</span>
+                        </Link>
+
+                        <Link to="/emergency" className="nav-dropdown-item" role="menuitem">
+                          <PhoneCall size={16} color="var(--danger)" />
+                          <span>{t('nav.emergency')}</span>
                         </Link>
 
                         <Link to="/settings" className="nav-dropdown-item" role="menuitem">
                           <Settings size={16} />
-                          <span>Account Settings</span>
+                          <span>{t('nav.settings')}</span>
                         </Link>
 
                         <button
                           type="button"
                           className="nav-dropdown-item"
                           role="menuitem"
-                          onClick={() => toggleAccessibility('largeText')}
+                          onClick={() =>
+                            updateSettings({
+                              theme: resolvedTheme === 'dark' ? 'light' : 'dark',
+                            })
+                          }
                         >
-                          <Type size={16} />
-                          <span>{accessibility.largeText ? 'Standard Text' : 'Larger Text'}</span>
+                          {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                          <span>
+                            {resolvedTheme === 'dark'
+                              ? t('theme.light')
+                              : t('theme.dark')}
+                          </span>
                         </button>
 
                         <button
                           type="button"
                           className="nav-dropdown-item"
                           role="menuitem"
-                          onClick={() => toggleAccessibility('highContrast')}
+                          onClick={() =>
+                            updateSettings({
+                              fontSize:
+                                settings.fontSize === 'large' || settings.fontSize === 'xlarge'
+                                  ? 'default'
+                                  : 'large',
+                            })
+                          }
+                        >
+                          <Type size={16} />
+                          <span>
+                            {settings.fontSize === 'large' || settings.fontSize === 'xlarge'
+                              ? t('font.default')
+                              : t('font.large')}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="nav-dropdown-item"
+                          role="menuitem"
+                          onClick={() =>
+                            updateSettings({ highContrast: !settings.highContrast })
+                          }
                         >
                           <Eye size={16} />
-                          <span>
-                            {accessibility.highContrast ? 'Standard Contrast' : 'High Contrast'}
-                          </span>
+                          <span>{t('a11y.highContrast')}</span>
                         </button>
 
                         <div className="divider" style={{ margin: '0.25rem 0' }} />
@@ -203,7 +242,7 @@ export function Navbar() {
                           onClick={handleLogout}
                         >
                           <LogOut size={16} />
-                          <span>Sign Out</span>
+                          <span>{t('nav.signOut')}</span>
                         </button>
                       </div>
                     )}
@@ -236,21 +275,21 @@ export function Navbar() {
             <span className="bottom-nav-icon">
               <Home size={20} />
             </span>
-            <span>Home</span>
+            <span>{t('nav.home')}</span>
           </NavLink>
 
           <NavLink to="/medicines" className="bottom-nav-item">
             <span className="bottom-nav-icon">
               <Pill size={20} />
             </span>
-            <span>Medicines</span>
+            <span>{t('nav.medicines')}</span>
           </NavLink>
 
           <NavLink to="/connections" className="bottom-nav-item">
             <span className="bottom-nav-icon">
               <Users size={20} />
             </span>
-            <span>Family</span>
+            <span>{t('nav.family')}</span>
           </NavLink>
 
           <NavLink to="/messages" className="bottom-nav-item">
@@ -262,14 +301,14 @@ export function Navbar() {
                 </span>
               )}
             </span>
-            <span>Messages</span>
+            <span>{t('nav.messages')}</span>
           </NavLink>
 
           <NavLink to="/profile" className="bottom-nav-item">
             <span className="bottom-nav-icon">
               <User size={20} />
             </span>
-            <span>Profile</span>
+            <span>{t('nav.profile')}</span>
           </NavLink>
         </nav>
       )}

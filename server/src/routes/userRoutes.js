@@ -111,6 +111,28 @@ router.patch('/profile', verifyFirebaseToken, async (req, res, next) => {
 });
 
 /**
+ * Revokes Firebase refresh tokens across all other sessions for the signed-in user.
+ */
+router.post('/revoke-sessions', verifyFirebaseToken, async (req, res, next) => {
+  try {
+    if (!hasAdminCredentials || !adminAuth) {
+      return res.status(503).json({
+        error: 'Server Admin SDK credentials are not configured.',
+        code: 'ADMIN_SDK_UNCONFIGURED',
+      });
+    }
+
+    await adminAuth.revokeRefreshTokens(req.user.uid);
+    res.json({
+      message: 'All other active sessions have been revoked.',
+      revokedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * Deletes all user records and Firebase Auth account after recent authentication verification.
  */
 router.delete('/account', verifyFirebaseToken, requireRecentAuth(600), async (req, res, next) => {
@@ -127,16 +149,27 @@ router.delete('/account', verifyFirebaseToken, requireRecentAuth(600), async (re
 
     batch.delete(adminDb.collection('users').doc(uid));
     batch.delete(adminDb.collection('pharmacistApplications').doc(uid));
+    batch.delete(adminDb.collection('userSettings').doc(uid));
+    batch.delete(adminDb.collection('privacySettings').doc(uid));
+    batch.delete(adminDb.collection('notificationPreferences').doc(uid));
+    batch.delete(adminDb.collection('reminderPreferences').doc(uid));
 
-    const [patientConns, familyConns, invites] = await Promise.all([
-      adminDb.collection('careConnections').where('patientId', '==', uid).get(),
-      adminDb.collection('careConnections').where('familyId', '==', uid).get(),
-      adminDb.collection('careInvites').where('patientId', '==', uid).get(),
-    ]);
+    const [patientConns, familyConns, ownedAccess, grantedAccess, invites, emergencyContacts] =
+      await Promise.all([
+        adminDb.collection('careConnections').where('patientId', '==', uid).get(),
+        adminDb.collection('careConnections').where('familyId', '==', uid).get(),
+        adminDb.collection('patientAccess').where('ownerId', '==', uid).get(),
+        adminDb.collection('patientAccess').where('granteeId', '==', uid).get(),
+        adminDb.collection('careInvites').where('patientId', '==', uid).get(),
+        adminDb.collection('emergencyContacts').where('ownerId', '==', uid).get(),
+      ]);
 
     patientConns.forEach((docSnap) => batch.delete(docSnap.ref));
     familyConns.forEach((docSnap) => batch.delete(docSnap.ref));
+    ownedAccess.forEach((docSnap) => batch.delete(docSnap.ref));
+    grantedAccess.forEach((docSnap) => batch.delete(docSnap.ref));
     invites.forEach((docSnap) => batch.delete(docSnap.ref));
+    emergencyContacts.forEach((docSnap) => batch.delete(docSnap.ref));
 
     await batch.commit();
 

@@ -101,6 +101,12 @@ export function pickAllowedProfileUpdates(body) {
   if (typeof body?.fullName === 'string' && sanitizeText(body.fullName, 120).length >= 2) {
     updates.fullName = sanitizeText(body.fullName, 120);
   }
+  if (typeof body?.username === 'string') {
+    const cleanUser = sanitizeText(body.username, 32);
+    if (!cleanUser || /^[a-zA-Z0-9._-]{3,32}$/.test(cleanUser)) {
+      updates.username = cleanUser;
+    }
+  }
   if (typeof body?.phoneNumber === 'string' && isValidPhone(body.phoneNumber)) {
     updates.phoneNumber = sanitizeText(body.phoneNumber, 30);
   }
