@@ -866,6 +866,7 @@ export function ConnectionsPage() {
       {/* Modal: Full 17-Scope Permission Matrix */}
       <Modal
         open={Boolean(fullPermsModalConn)}
+        wide
         title={`All Permissions for ${fullPermsModalConn?.granteeName || 'Family Member'}`}
         onClose={() => setFullPermsModalConn(null)}
       >

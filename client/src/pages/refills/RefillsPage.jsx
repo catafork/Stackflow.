@@ -748,6 +748,7 @@ export function RefillsPage() {
       {/* Modal: Inventory Setup / Threshold Settings */}
       <Modal
         open={Boolean(configModal)}
+        wide
         title={
           configModal?.existingInventory
             ? `Inventory & Refill Settings — ${configModal.medicine?.medicineName}`

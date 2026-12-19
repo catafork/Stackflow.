@@ -7,17 +7,30 @@ export function Modal({ open, title, onClose, wide = false, children }) {
     const handleKey = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
       <div className={`modal-card ${wide ? 'modal-card-wide' : ''}`}>
-        <div className="flex-between mb-2">
-          <h2 id="modal-title" style={{ margin: 0, fontSize: '1.2rem' }}>
+        <div className="modal-header">
+          <h2 id="modal-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
             {title}
           </h2>
           <button
@@ -30,7 +43,7 @@ export function Modal({ open, title, onClose, wide = false, children }) {
             <X size={20} />
           </button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
       </div>
     </div>
   );
