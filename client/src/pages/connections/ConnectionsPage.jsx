@@ -123,7 +123,9 @@ export function ConnectionsPage() {
 
   const [draftPermissions, setDraftPermissions] = useState({});
   const [expandedPendingId, setExpandedPendingId] = useState(null);
-  const [fullPermsModalConn, setFullPermsModalConn] = useState(null);
+  const [fullPermsPersonUid, setFullPermsPersonUid] = useState('');
+  const [optimisticPermsByUid, setOptimisticPermsByUid] = useState({});
+  const [modalError, setModalError] = useState('');
   const [showPastHistory, setShowPastHistory] = useState(false);
 
   const [busyAccessId, setBusyAccessId] = useState('');
@@ -320,15 +322,29 @@ export function ConnectionsPage() {
     }
   };
 
+  const fullPermsPerson = useMemo(
+    () =>
+      fullPermsPersonUid
+        ? connectedPeople.find((p) => p.uid === fullPermsPersonUid) || null
+        : null,
+    [fullPermsPersonUid, connectedPeople]
+  );
+
   const handleUpdatePermissionsForPerson = async (person, nextPerms) => {
+    if (!person?.uid) return;
     setErrorMessage('');
+    setModalError('');
+    const cleanNext = sanitizePermissions(nextPerms);
     const inConn = person.incomingConn;
     const busyKey = inConn ? inConn.id || inConn.accessId : person.uid;
+
+    // Immediate optimistic update so switches & modal checkboxes respond smoothly
+    setOptimisticPermsByUid((prev) => ({ ...prev, [person.uid]: cleanNext }));
     setBusyAccessId(busyKey);
     try {
       if (inConn) {
         const id = inConn.id || inConn.accessId;
-        await updateConnectionPermissions(id, nextPerms, {
+        await updateConnectionPermissions(id, cleanNext, {
           ...inConn,
           ownerName: userProfile?.fullName || inConn.ownerName,
         });
@@ -337,16 +353,38 @@ export function ConnectionsPage() {
           ownerUid: firebaseUser.uid,
           ownerProfile: userProfile,
           targetPerson: person,
-          permissions: nextPerms,
+          permissions: cleanNext,
         });
       }
-      if (fullPermsModalConn && fullPermsModalConn.person?.uid === person.uid) {
-        setFullPermsModalConn((prev) =>
-          prev ? { ...prev, permissions: nextPerms } : null
-        );
-      }
+      setOptimisticPermsByUid((prev) => {
+        const copy = { ...prev };
+        delete copy[person.uid];
+        return copy;
+      });
     } catch (err) {
-      setErrorMessage(err.message || 'Could not update permission.');
+      // Revert optimistic state on error and display the message both on page & inside modal
+      setOptimisticPermsByUid((prev) => {
+        const copy = { ...prev };
+        delete copy[person.uid];
+        return copy;
+      });
+      const targetAccessId = inConn
+        ? inConn.id || inConn.accessId
+        : `${firebaseUser?.uid}_${person.uid}`;
+      console.error('Permission update failed:', {
+        mode: inConn ? 'update' : 'upsert',
+        accessId: targetAccessId,
+        ownerUid: firebaseUser?.uid,
+        targetUid: person.uid,
+        code: err?.code,
+        message: err?.message,
+      });
+      const msg =
+        err?.code === 'permission-denied'
+          ? `Permission denied by Firestore rules (${inConn ? 'update' : 'create'} ${targetAccessId}). Please publish the updated firestore.rules in Firebase Console and try again.`
+          : err.message || 'Could not update permission.';
+      setErrorMessage(msg);
+      setModalError(msg);
     } finally {
       setBusyAccessId('');
     }
@@ -718,9 +756,11 @@ export function ConnectionsPage() {
               const inConn = person.incomingConn;
               // Every connected member has their own independent "Permissions you grant to {firstName}"
               // (starts all-false until you explicitly switch them on!)
-              const myGrantedPerms = inConn
-                ? sanitizePermissions(inConn.permissions)
-                : { ...EMPTY_PERMISSIONS };
+              const myGrantedPerms = optimisticPermsByUid[person.uid]
+                ? sanitizePermissions(optimisticPermsByUid[person.uid])
+                : inConn
+                  ? sanitizePermissions(inConn.permissions)
+                  : { ...EMPTY_PERMISSIONS };
               const outPerms = person.outgoingConn
                 ? sanitizePermissions(person.outgoingConn.permissions)
                 : { ...EMPTY_PERMISSIONS };
@@ -796,13 +836,10 @@ export function ConnectionsPage() {
                         type="button"
                         className="btn btn-ghost btn-xs"
                         style={{ color: 'var(--primary)', fontWeight: 700 }}
-                        onClick={() =>
-                          setFullPermsModalConn({
-                            person,
-                            granteeName: person.name,
-                            permissions: myGrantedPerms,
-                          })
-                        }
+                        onClick={() => {
+                          setModalError('');
+                          setFullPermsPersonUid(person.uid);
+                        }}
                       >
                         {t('family.allPermissions')} ›
                       </button>
@@ -1063,25 +1100,39 @@ export function ConnectionsPage() {
 
       {/* Modal: All Permissions */}
       <Modal
-        open={Boolean(fullPermsModalConn)}
+        open={Boolean(fullPermsPerson)}
         wide
-        title={`Permissions you grant to ${fullPermsModalConn?.granteeName || 'Family Member'}`}
-        onClose={() => setFullPermsModalConn(null)}
+        title={t('family.permissionsGrantedTo', {
+          name: fullPermsPerson?.name || 'Family Member',
+        })}
+        onClose={() => {
+          setModalError('');
+          setFullPermsPersonUid('');
+        }}
       >
-        {fullPermsModalConn && (
-          <PermissionMatrix
-            permissions={sanitizePermissions(fullPermsModalConn.permissions)}
-            editable
-            disabled={
-              busyAccessId ===
-              (fullPermsModalConn.person?.incomingConn?.id ||
-                fullPermsModalConn.person?.incomingConn?.accessId ||
-                fullPermsModalConn.person?.uid)
-            }
-            onChange={(nextPerms) =>
-              handleUpdatePermissionsForPerson(fullPermsModalConn.person, nextPerms)
-            }
-          />
+        {fullPermsPerson && (
+          <div className="form-stack">
+            {modalError && <AlertBanner type="danger">{modalError}</AlertBanner>}
+            <PermissionMatrix
+              permissions={
+                optimisticPermsByUid[fullPermsPerson.uid]
+                  ? sanitizePermissions(optimisticPermsByUid[fullPermsPerson.uid])
+                  : fullPermsPerson.incomingConn
+                    ? sanitizePermissions(fullPermsPerson.incomingConn.permissions)
+                    : { ...EMPTY_PERMISSIONS }
+              }
+              editable
+              disabled={
+                busyAccessId ===
+                (fullPermsPerson.incomingConn?.id ||
+                  fullPermsPerson.incomingConn?.accessId ||
+                  fullPermsPerson.uid)
+              }
+              onChange={(nextPerms) =>
+                handleUpdatePermissionsForPerson(fullPermsPerson, nextPerms)
+              }
+            />
+          </div>
         )}
       </Modal>
 

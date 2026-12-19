@@ -4,7 +4,7 @@
   "private": true,
   "description": "Medi Alarm - Smart Medicine Reminder & Family Care App (Category 1: Authentication & User Management)",
   "scripts": {
-    "install:all": "npm install --prefix client && npm install --prefix server",
+    "install:all": "npm install --prefix client && npm install --prefix server && npm install --prefix functions",
     "dev": "concurrently -n \"SERVER,CLIENT\" -c \"cyan,green\" \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "dev:client": "npm run dev --prefix client",
     "dev:server": "npm run dev --prefix server",

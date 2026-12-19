@@ -190,23 +190,22 @@ export function PreferencesProvider({ children }) {
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
 
+const FALLBACK_PREFERENCES = {
+  settings: DEFAULT_USER_SETTINGS,
+  routineTimes: DEFAULT_ROUTINE_TIMES,
+  voiceAlarmEnabled: true,
+  alarmVoice: DEFAULT_USER_SETTINGS.alarmVoice,
+  privacy: DEFAULT_PRIVACY_SETTINGS,
+  resolvedTheme: 'light',
+  language: 'en',
+  updateSettings: async (p) => sanitizeUserSettings(p),
+  updateRoutineTimes: async (p) => sanitizeRoutineTimes(p),
+  updatePrivacy: async (p) => sanitizePrivacySettings(p),
+  t: (key, varsOrFallback = '', maybeFallback = '') =>
+    translate('en', key, varsOrFallback, maybeFallback),
+};
+
 export function usePreferences() {
   const ctx = useContext(PreferencesContext);
-  if (!ctx) {
-    return {
-      settings: DEFAULT_USER_SETTINGS,
-      routineTimes: DEFAULT_ROUTINE_TIMES,
-      voiceAlarmEnabled: true,
-      alarmVoice: DEFAULT_USER_SETTINGS.alarmVoice,
-      privacy: DEFAULT_PRIVACY_SETTINGS,
-      resolvedTheme: 'light',
-      language: 'en',
-      updateSettings: async (p) => sanitizeUserSettings(p),
-      updateRoutineTimes: async (p) => sanitizeRoutineTimes(p),
-      updatePrivacy: async (p) => sanitizePrivacySettings(p),
-      t: (key, varsOrFallback = '', maybeFallback = '') =>
-        translate('en', key, varsOrFallback, maybeFallback),
-    };
-  }
-  return ctx;
+  return ctx || FALLBACK_PREFERENCES;
 }

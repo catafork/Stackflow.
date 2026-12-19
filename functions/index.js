@@ -717,17 +717,22 @@ export const onConversationMessageCreated = onDocumentCreated(
 
     const senderName = msg.senderName || 'A connected user';
     const title =
-      msg.messageType === 'medicine_reminder'
-        ? `Medicine Reminder Message from ${senderName}`
-        : msg.messageType === 'missed_reminder'
-          ? `Missed Dose Check-in from ${senderName}`
-          : `New Message from ${senderName}`;
+      msg.messageType === 'location'
+        ? `Location Shared by ${senderName}`
+        : msg.messageType === 'medicine_reminder'
+          ? `Medicine Reminder Message from ${senderName}`
+          : msg.messageType === 'missed_reminder'
+            ? `Missed Dose Check-in from ${senderName}`
+            : `New Message from ${senderName}`;
 
     await createAndPushNotification({
       recipientId,
       actorId: senderId,
       title,
-      message: `${senderName} sent you a private care message. Open Messages to read.`,
+      message:
+        msg.messageType === 'location'
+          ? `${senderName} shared a location with you. Open Messages to view.`
+          : `${senderName} sent you a private care message. Open Messages to read.`,
       category: 'message',
       eventType: 'new_message',
       actionUrl: `/messages?user=${senderId}`,
@@ -974,3 +979,192 @@ export const onMedicalReportWritten = onDocumentWritten(
     }
   }
 );
+
+/**
+ * Firestore trigger: Dispatches privacy-safe FCM incoming-call push notification
+ * when a new call document is created in `calls/{callId}`.
+ * Verifies active connection + `sendMessages` permission (never profile tags),
+ * prevents duplicates via `fcmNotifiedAt`, ignores expired calls, and cleans invalid tokens.
+ */
+export const onCallCreatedNotify = onDocumentCreated('calls/{callId}', async (event) => {
+  const callData = event.data?.data();
+  if (!callData) return;
+
+  const { callId } = event.params;
+  const { callerId, receiverId, callType, status, fcmNotifiedAt } = callData;
+  if (!callerId || !receiverId || callerId === receiverId) return;
+  if (status !== 'ringing' || fcmNotifiedAt) return;
+
+  const expiresAtMs = toMillisSafe(callData.expiresAt) || Number(callData.expiresAtMs || 0);
+  if (expiresAtMs && Date.now() > expiresAtMs) return;
+
+  const [abSnap, baSnap] = await Promise.all([
+    db.collection('patientAccess').doc(`${callerId}_${receiverId}`).get(),
+    db.collection('patientAccess').doc(`${receiverId}_${callerId}`).get(),
+  ]);
+
+  const authorized = [abSnap, baSnap].some(
+    (s) => s.exists && s.data().accessStatus === 'active' && Boolean(s.data().permissions?.sendMessages)
+  );
+  if (!authorized) return;
+
+  const nPrefs = await getNotificationPrefsForUser(receiverId);
+  if (!nPrefs.messageNotifications) return;
+
+  const [callerSnap, tokensSnap] = await Promise.all([
+    db.collection('users').doc(callerId).get(),
+    db
+      .collection('notificationTokens')
+      .where('userId', '==', receiverId)
+      .where('active', '==', true)
+      .get(),
+  ]);
+
+  const tokenDocs = tokensSnap.docs.filter(
+    (d) => typeof d.data()?.token === 'string' && d.data().token.length >= 10
+  );
+  if (tokenDocs.length === 0) return;
+
+  const callerName = callerSnap.exists
+    ? callerSnap.data().fullName || 'Connected User'
+    : callData.callerName || 'Connected User';
+  const label = callType === 'video' ? 'Video Call' : 'Voice Call';
+  const title = nPrefs.hideSensitivePushPreviews
+    ? `Medi Reminder — Incoming ${label}`
+    : `Incoming ${label} from ${callerName}`;
+  const body = nPrefs.hideSensitivePushPreviews
+    ? `A connected user is starting a ${label.toLowerCase()}. Open Medi Reminder to answer.`
+    : `${callerName} is calling you on Medi Reminder. Open to answer or decline.`;
+  const actionUrl = `/messages?user=${encodeURIComponent(callerId)}&callId=${encodeURIComponent(callId)}`;
+
+  try {
+    const response = await messaging.sendEachForMulticast({
+      tokens: tokenDocs.map((d) => d.data().token),
+      notification: { title, body },
+      data: {
+        type: 'incoming_call',
+        callId,
+        callType: callType === 'video' ? 'video' : 'voice',
+        callerId,
+        callerName: nPrefs.hideSensitivePushPreviews ? 'Connected User' : callerName,
+        expiresAtMs: String(expiresAtMs || Date.now() + 45000),
+        url: actionUrl,
+      },
+      webpush: {
+        headers: { Urgency: 'high', TTL: '45' },
+        fcmOptions: { link: actionUrl },
+        notification: {
+          title,
+          body,
+          tag: `call_${callId}`,
+          renotify: true,
+          requireInteraction: true,
+        },
+      },
+    });
+
+    const invalidCodes = new Set([
+      'messaging/registration-token-not-registered',
+      'messaging/invalid-registration-token',
+    ]);
+    const batch = db.batch();
+    response.responses.forEach((res, idx) => {
+      if (!res.success && invalidCodes.has(res.error?.code)) {
+        batch.update(tokenDocs[idx].ref, { active: false, updatedAt: FieldValue.serverTimestamp() });
+      }
+    });
+    batch.update(event.data.ref, {
+      fcmNotifiedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    console.error('Failed sending incoming call FCM push:', err.message);
+  }
+});
+
+/**
+ * Cloud Scheduler (every 5 min): Marks expired ringing calls as `missed` and
+ * cleans up temporary WebRTC SDP offers/answers and ICE candidate subcollections
+ * while preserving clean Call History metadata (no audio/video recordings stored).
+ */
+export const cleanupExpiredCalls = onSchedule('every 5 minutes', async () => {
+  const nowMs = Date.now();
+  const ringingSnap = await db
+    .collection('calls')
+    .where('status', '==', 'ringing')
+    .limit(100)
+    .get();
+
+  for (const callDoc of ringingSnap.docs) {
+    const data = callDoc.data();
+    const expiresAtMs = toMillisSafe(data.expiresAt) || Number(data.expiresAtMs || 0);
+    if (!expiresAtMs || nowMs <= expiresAtMs) continue;
+
+    const [offerSnap, answerSnap] = await Promise.all([
+      callDoc.ref.collection('offerCandidates').limit(200).get(),
+      callDoc.ref.collection('answerCandidates').limit(200).get(),
+    ]);
+
+    const batch = db.batch();
+    offerSnap.forEach((d) => batch.delete(d.ref));
+    answerSnap.forEach((d) => batch.delete(d.ref));
+    batch.update(callDoc.ref, {
+      status: 'missed',
+      endedAt: FieldValue.serverTimestamp(),
+      endedBy: 'system',
+      offer: null,
+      answer: null,
+      signalingCleanedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+});
+
+/**
+ * Cloud Scheduler (every 60 min): Marks expired pharmacist medicine share codes
+ * and QR token pointers as `expired` and strips encrypted share blobs once expired.
+ */
+export const cleanupExpiredShareCodes = onSchedule('every 60 minutes', async () => {
+  const nowTs = Timestamp.now();
+  const expiredCodesSnap = await db
+    .collection('medicineShareCodes')
+    .where('status', '==', 'active')
+    .where('expiresAt', '<=', nowTs)
+    .limit(150)
+    .get();
+
+  if (expiredCodesSnap.empty) return;
+
+  const batch = db.batch();
+  for (const codeDoc of expiredCodesSnap.docs) {
+    const data = codeDoc.data();
+    batch.update(codeDoc.ref, {
+      status: 'expired',
+      encryptedShare: null,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    if (data.qrTokenHash) {
+      batch.set(
+        db.collection('medicineShareTokens').doc(data.qrTokenHash),
+        {
+          status: 'expired',
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    if (data.listId) {
+      batch.set(
+        db.collection('pharmacistMedicineLists').doc(data.listId),
+        {
+          shareStatus: 'expired',
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  }
+  await batch.commit();
+});

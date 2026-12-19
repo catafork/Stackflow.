@@ -139,13 +139,14 @@ export async function sendConversationMessage({
   text,
   messageType = 'text',
   medicineContext = null,
+  location = null,
   existingMessageId = null,
 }) {
   if (!currentUid || !peerUid || currentUid === peerUid) {
     throw new Error('A valid connected recipient is required.');
   }
 
-  const check = validateMessagePayload({ text, messageType, medicineContext });
+  const check = validateMessagePayload({ text, messageType, medicineContext, location });
   if (!check.valid) {
     throw new Error(check.error);
   }
@@ -173,6 +174,7 @@ export async function sendConversationMessage({
     text: check.value.text,
     messageType: check.value.messageType,
     medicineContext: check.value.medicineContext,
+    location: check.value.location || null,
     read: false,
     readAt: null,
     readBy: null,
@@ -181,7 +183,10 @@ export async function sendConversationMessage({
     clientCreatedAtMs: Date.now(),
   };
 
-  const previewText = check.value.text.slice(0, 160);
+  const previewText =
+    check.value.messageType === 'location'
+      ? 'Shared a Google Maps location'
+      : check.value.text.slice(0, 160);
   const batch = writeBatch(db);
   batch.set(msgRef, messagePayload);
 
@@ -241,17 +246,22 @@ export async function sendConversationMessage({
 
   // Trigger centralized Category 8 notification with deterministic dedupeKey matching Cloud Function
   const notifTitle =
-    check.value.messageType === 'medicine_reminder'
-      ? `Medicine Reminder Message from ${senderMeta.name}`
-      : check.value.messageType === 'missed_reminder'
-        ? `Missed Dose Check-in from ${senderMeta.name}`
-        : `New Message from ${senderMeta.name}`;
+    check.value.messageType === 'location'
+      ? `Location Shared by ${senderMeta.name}`
+      : check.value.messageType === 'medicine_reminder'
+        ? `Medicine Reminder Message from ${senderMeta.name}`
+        : check.value.messageType === 'missed_reminder'
+          ? `Missed Dose Check-in from ${senderMeta.name}`
+          : `New Message from ${senderMeta.name}`;
 
   createNotificationRecord({
     recipientId: peerUid,
     actorId: currentUid,
     title: notifTitle,
-    message: `${senderMeta.name} sent you a private care message. Open Messages to read.`,
+    message:
+      check.value.messageType === 'location'
+        ? `${senderMeta.name} shared a location with you. Open Messages to view.`
+        : `${senderMeta.name} sent you a private care message. Open Messages to read.`,
     category: 'message',
     eventType: 'new_message',
     actionUrl: `/messages?user=${currentUid}`,

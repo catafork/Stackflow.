@@ -1,9 +1,15 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { CallOverlay } from './components/calls/CallOverlay';
 import { AlertBanner } from './components/common/AlertBanner';
 import { Navbar } from './components/common/Navbar';
-import { GuestOnlyRoute, ProtectedRoute } from './components/protected/ProtectedRoute';
+import {
+  GuestOnlyRoute,
+  PharmacistWebRoute,
+  ProtectedRoute,
+} from './components/protected/ProtectedRoute';
 import { MedicineAlarmOverlay } from './components/reminders/MedicineAlarmOverlay';
 import { AuthProvider } from './context/AuthContext';
+import { CallProvider } from './context/CallContext';
 import { PreferencesProvider } from './context/PreferencesContext';
 import { RealtimeDataProvider } from './context/RealtimeDataContext';
 import { isFirebaseConfigured, missingConfigKeys } from './firebase/firebaseConfig';
@@ -28,6 +34,7 @@ import { MedicineHistoryPage } from './pages/medicines/MedicineHistory';
 import { MedicinesHubPage } from './pages/medicines/MedicinesHubPage';
 import { MessagesPage } from './pages/messages/MessagesPage';
 import { NotificationsPage } from './pages/notifications/NotificationsPage';
+import { PharmacistDashboardPage } from './pages/pharmacist/PharmacistDashboardPage';
 import { ProfilePage } from './pages/profile/ProfilePage';
 import { RefillsPage } from './pages/refills/RefillsPage';
 import { RemindersPage } from './pages/reminders/RemindersPage';
@@ -54,6 +61,7 @@ export function AppRoutes() {
     <div className="app-shell">
       <Navbar />
       <MedicineAlarmOverlay />
+      <CallOverlay />
       <main style={{ flex: 1 }}>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
@@ -258,6 +266,18 @@ export function AppRoutes() {
             }
           />
 
+          {/* Web-Only Pharmacist Dashboard (disabled in Android APK builds) */}
+          <Route
+            path="/pharmacist"
+            element={
+              <ProtectedRoute>
+                <PharmacistWebRoute>
+                  <PharmacistDashboardPage />
+                </PharmacistWebRoute>
+              </ProtectedRoute>
+            }
+          />
+
           {/* Admin Console */}
           <Route
             path="/dashboard/admin"
@@ -315,7 +335,9 @@ export default function App() {
       <AuthProvider>
         <PreferencesProvider>
           <RealtimeDataProvider>
-            <AppRoutes />
+            <CallProvider>
+              <AppRoutes />
+            </CallProvider>
           </RealtimeDataProvider>
         </PreferencesProvider>
       </AuthProvider>

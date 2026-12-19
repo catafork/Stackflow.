@@ -71,32 +71,77 @@ A full-stack healthcare reminder and care-coordination platform built with **Rea
 
 ## Setup, Firebase Configuration & Deployment
 
+### Quick start for teammates
+
+Use **Node.js 20** (the Firebase Cloud Functions runtime version) and npm. Clone the team branch, install the root, client, server, and Cloud Functions dependencies, then configure the Firebase environment files:
+
 ```bash
+git clone --branch arsalsanaansari1121-a11y https://github.com/catafork/Stackflow.git
+cd Stackflow
 npm install
 npm run install:all
-npm install --prefix functions
+cp client/.env.example client/.env
+cp server/.env.example server/.env
 ```
 
-1. **Publish Firestore Rules, Indexes & Storage Rules:**
+In PowerShell, use these environment-file copy commands instead:
+
+```powershell
+Copy-Item client/.env.example client/.env
+Copy-Item server/.env.example server/.env
+```
+
+Before starting the app:
+
+1. Create or select a Firebase project. In **Project settings → General**, copy the Firebase Web App configuration into `client/.env` (`VITE_FIREBASE_*` values).
+2. In Firebase Console, enable the Authentication providers you intend to use, and set up **Firestore Database** and **Storage**. Add your local development host to Authentication's authorized domains if needed.
+3. Configure `server/.env` with the same Firebase project ID and storage bucket. For server features that read/write Firestore or Storage, create a Firebase Admin service account and set `FIREBASE_SERVICE_ACCOUNT_PATH` to its local file path (or use `FIREBASE_SERVICE_ACCOUNT_JSON`). **Never commit or share service-account credentials or `.env` files.**
+4. Optional services need their own credentials: add a server-side Gemini API key for AI features, a Web Push VAPID public key to `client/.env` for push notifications, and TURN credentials to `server/.env` for reliable calling across restrictive networks. See the example env files for the exact variable names.
+
+Start the client and API together:
+
+```bash
+npm run dev
+```
+
+The client is at `http://localhost:5173` and the API is at `http://localhost:5000`. Firebase credentials and optional service keys are not included in the repository; each teammate must configure their own authorized Firebase project.
+
+Run the automated checks:
+
+```bash
+npm test
+npm run build
+```
+
+The setup above installs Cloud Functions dependencies too. Deploying Firebase resources is optional and requires the Firebase CLI, access to the selected Firebase project, and (for Cloud Scheduler) the Blaze plan. Select the intended project before deploying:
+
+```bash
+npx firebase-tools login
+```
+
+Only deploy rules and functions to a Firebase project you are authorized to manage; deployment changes that project's resources.
+
+### Firebase setup and deployment
+
+**Publish Firestore Rules, Indexes & Storage Rules:**
    ```bash
-   firebase deploy --only firestore:rules,firestore:indexes,storage
+   npx firebase-tools deploy --project <your-firebase-project-id> --only firestore:rules,firestore:indexes,storage
    ```
    *(Or copy-paste `firestore.rules` into **Firebase Console → Firestore Database → Rules → Publish**.)*
-2. **Server-Side Google Gemini AI Setup (Required for Medical Report OCR & AI Medicine Entry):**
+
+**Server-Side Google Gemini AI Setup (Required for Medical Report OCR & AI Medicine Entry):**
    - Copy `server/.env.example` to `server/.env` and configure:
      ```env
      GEMINI_API_KEY=your_google_ai_studio_api_key
-     GEMINI_MODEL=gemini-2.5-flash
+     GEMINI_MODEL=gemini-3.5-flash-lite
      ```
    - **Security:** Keep `GEMINI_API_KEY` strictly in `server/.env` (never in `client/.env` or frontend source).
-3. **Optional Web Push (FCM):** Generate a Web Push VAPID key in **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates** and add `VITE_FIREBASE_VAPID_KEY=<public_key>` to `client/.env`.
-3. **Deploy Cloud Functions & Cloud Scheduler (Firebase Blaze plan):**
+
+**Optional Web Push (FCM):** Generate a Web Push VAPID key in **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates** and add `VITE_FIREBASE_VAPID_KEY=<public_key>` to `client/.env`.
+
+**Deploy Cloud Functions & Cloud Scheduler (Firebase Blaze plan):**
    ```bash
-   firebase deploy --only functions
-   ```
-4. **Run Locally:**
-   ```bash
-   npm run dev
+   npx firebase-tools deploy --project <your-firebase-project-id> --only functions
    ```
 
 ---

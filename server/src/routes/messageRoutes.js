@@ -249,6 +249,7 @@ router.post('/conversations/:peerId/messages', messageSendLimiter, async (req, r
       text: check.value.text,
       messageType: check.value.messageType,
       medicineContext: check.value.medicineContext,
+      location: check.value.location || null,
       read: false,
       readAt: null,
       readBy: null,
@@ -260,7 +261,10 @@ router.post('/conversations/:peerId/messages', messageSendLimiter, async (req, r
     const batch = adminDb.batch();
     batch.set(msgRef, messageDoc);
 
-    const previewText = check.value.text.slice(0, 160);
+    const previewText =
+      check.value.messageType === 'location'
+        ? 'Shared a Google Maps location'
+        : check.value.text.slice(0, 160);
     if (!convSnap.exists) {
       batch.set(convRef, {
         conversationId,
@@ -306,8 +310,14 @@ router.post('/conversations/:peerId/messages', messageSendLimiter, async (req, r
     await dispatchNotification({
       recipientId: peerId,
       actorId: uid,
-      title: `New Message from ${senderName}`,
-      message: `${senderName} sent you a private care message. Open Messages to read.`,
+      title:
+        check.value.messageType === 'location'
+          ? `Location Shared by ${senderName}`
+          : `New Message from ${senderName}`,
+      message:
+        check.value.messageType === 'location'
+          ? `${senderName} shared a location with you. Open Messages to view.`
+          : `${senderName} sent you a private care message. Open Messages to read.`,
       category: 'message',
       eventType: 'new_message',
       actionUrl: `/messages?user=${uid}`,

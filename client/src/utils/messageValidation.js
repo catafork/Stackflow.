@@ -1,8 +1,11 @@
+import { validateLocationPayload } from './callValidation';
+
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MESSAGE_PAGE_SIZE = 30;
 
 export const MESSAGE_TYPES = [
   { value: 'text', label: 'Message', badge: null },
+  { value: 'location', label: 'Shared Location', badge: 'Shared Location' },
   { value: 'medicine_reminder', label: 'Medicine Reminder', badge: 'Medicine Reminder' },
   { value: 'schedule_update', label: 'Schedule Update', badge: 'Schedule Update' },
   { value: 'missed_reminder', label: 'Missed Reminder', badge: 'Missed Dose Follow-up' },
@@ -60,8 +63,27 @@ export function generateMessageId() {
   return `MSG-${Date.now().toString(36).toUpperCase()}-${randomHex}`;
 }
 
-export function validateMessagePayload({ text, messageType = 'text', medicineContext = null }) {
-  const cleanText = String(text || '').trim();
+export function validateMessagePayload({
+  text,
+  messageType = 'text',
+  medicineContext = null,
+  location = null,
+}) {
+  const cleanType = VALID_MESSAGE_TYPES.has(messageType) ? messageType : 'text';
+  let cleanLocation = null;
+
+  if (cleanType === 'location') {
+    const locCheck = validateLocationPayload(location);
+    if (!locCheck.valid) {
+      return { valid: false, error: locCheck.error };
+    }
+    cleanLocation = locCheck.value;
+  }
+
+  const rawText = String(text || '').trim();
+  const cleanText =
+    cleanType === 'location' && !rawText ? 'Shared current location' : rawText;
+
   if (!cleanText) {
     return { valid: false, error: 'Message cannot be empty.' };
   }
@@ -71,7 +93,6 @@ export function validateMessagePayload({ text, messageType = 'text', medicineCon
       error: `Message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`,
     };
   }
-  const cleanType = VALID_MESSAGE_TYPES.has(messageType) ? messageType : 'text';
 
   let cleanContext = null;
   if (medicineContext && typeof medicineContext === 'object') {
@@ -95,6 +116,7 @@ export function validateMessagePayload({ text, messageType = 'text', medicineCon
       text: cleanText,
       messageType: cleanType,
       medicineContext: cleanContext,
+      location: cleanLocation,
     },
   };
 }

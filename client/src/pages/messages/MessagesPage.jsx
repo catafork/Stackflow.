@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { MessageSquare, Phone } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { CallHistoryPanel } from '../../components/calls/CallHistoryPanel';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { ChatWindow } from '../../components/messages/ChatWindow';
 import { ConversationList } from '../../components/messages/ConversationList';
@@ -23,8 +25,17 @@ export function MessagesPage() {
     error: contactsError,
   } = useConversationsOverview();
 
+  const [activeTab, setActiveTab] = useState(
+    searchParams.get('tab') === 'calls' ? 'calls' : 'chats'
+  );
   const [selectedPeerUid, setSelectedPeerUid] = useState(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'calls') {
+      setActiveTab('calls');
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const uid = firebaseUser?.uid;
@@ -77,6 +88,7 @@ export function MessagesPage() {
   });
 
   const handleSelectPeer = (peerUid) => {
+    setActiveTab('chats');
     setSelectedPeerUid(peerUid);
     setMobileShowThread(true);
     setSearchParams({ user: peerUid }, { replace: true });
@@ -84,8 +96,33 @@ export function MessagesPage() {
 
   return (
     <div className="container">
-      <div className="home-greeting" style={{ marginBottom: '1rem' }}>
-        <h1>{t('messages.title')}</h1>
+      <div className="messages-top-header">
+        <div className="home-greeting" style={{ marginBottom: 0 }}>
+          <h1>{t('messages.title')}</h1>
+        </div>
+
+        <div className="messages-mode-tabs" role="tablist" aria-label={t('messages.title')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chats'}
+            className={`messages-mode-tab ${activeTab === 'chats' ? 'active' : ''}`}
+            onClick={() => setActiveTab('chats')}
+          >
+            <MessageSquare size={15} />
+            <span>{t('calls.chatsTab')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'calls'}
+            className={`messages-mode-tab ${activeTab === 'calls' ? 'active' : ''}`}
+            onClick={() => setActiveTab('calls')}
+          >
+            <Phone size={15} />
+            <span>{t('calls.callsTab')}</span>
+          </button>
+        </div>
       </div>
 
       {contactsError && (
@@ -94,31 +131,39 @@ export function MessagesPage() {
         </div>
       )}
 
-      <div className={`chat-shell ${mobileShowThread ? 'mobile-thread-open' : ''}`}>
-        <ConversationList
+      {activeTab === 'calls' ? (
+        <CallHistoryPanel
+          currentUid={firebaseUser?.uid || ''}
           authorizedContacts={authorizedContacts}
-          lockedContacts={lockedContacts}
-          selectedPeerUid={selectedPeerUid}
-          currentUid={firebaseUser?.uid || ''}
-          loading={contactsLoading}
-          onSelectPeer={handleSelectPeer}
+          onOpenChatWithPeer={handleSelectPeer}
         />
+      ) : (
+        <div className={`chat-shell ${mobileShowThread ? 'mobile-thread-open' : ''}`}>
+          <ConversationList
+            authorizedContacts={authorizedContacts}
+            lockedContacts={lockedContacts}
+            selectedPeerUid={selectedPeerUid}
+            currentUid={firebaseUser?.uid || ''}
+            loading={contactsLoading}
+            onSelectPeer={handleSelectPeer}
+          />
 
-        <ChatWindow
-          currentUid={firebaseUser?.uid || ''}
-          selectedContact={selectedContact}
-          messages={thread.messages}
-          loading={thread.loading}
-          loadingOlder={thread.loadingOlder}
-          hasMore={thread.hasMore}
-          error={thread.error}
-          isOnline={thread.isOnline}
-          onLoadOlder={thread.loadOlder}
-          onSendMessage={thread.sendMessage}
-          onRetryMessage={thread.retryMessage}
-          onBackMobile={() => setMobileShowThread(false)}
-        />
-      </div>
+          <ChatWindow
+            currentUid={firebaseUser?.uid || ''}
+            selectedContact={selectedContact}
+            messages={thread.messages}
+            loading={thread.loading}
+            loadingOlder={thread.loadingOlder}
+            hasMore={thread.hasMore}
+            error={thread.error}
+            isOnline={thread.isOnline}
+            onLoadOlder={thread.loadOlder}
+            onSendMessage={thread.sendMessage}
+            onRetryMessage={thread.retryMessage}
+            onBackMobile={() => setMobileShowThread(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

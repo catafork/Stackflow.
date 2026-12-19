@@ -411,18 +411,25 @@ export async function approveConnectionRequest(accessId, ownerId, permissions, c
  * Owner modifies granted permissions at any time, logging the event and notifying the connected user.
  */
 export async function updateConnectionPermissions(accessId, permissions, connMeta = null) {
+  await ensureFreshToken();
   const cleanPerms = sanitizePermissions(permissions);
   const ownerId = connMeta?.ownerId || auth?.currentUser?.uid;
   const granteeId = connMeta?.granteeId || connMeta?.familyMemberId || accessId.split('_')[1];
   const eventId = generateConnectionEventId();
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'patientAccess', accessId), {
-    permissions: cleanPerms,
-    updatedAt: serverTimestamp(),
-  });
+  await withTimeout(
+    updateDoc(doc(db, 'patientAccess', accessId), {
+      accessStatus: 'active',
+      permissions: cleanPerms,
+      revokedAt: null,
+      updatedAt: serverTimestamp(),
+    }),
+    12000,
+    'Updating permissions timed out.'
+  );
+
   if (ownerId && granteeId) {
-    batch.set(doc(db, 'connectionEvents', eventId), {
+    setDoc(doc(db, 'connectionEvents', eventId), {
       eventId,
       accessId,
       ownerId,
@@ -431,12 +438,8 @@ export async function updateConnectionPermissions(accessId, permissions, connMet
       eventType: 'permissions_updated',
       metadata: { grantedCount: Object.values(cleanPerms).filter(Boolean).length },
       timestamp: serverTimestamp(),
-    });
-  }
+    }).catch(() => {});
 
-  await withTimeout(batch.commit(), 12000, 'Updating permissions timed out.');
-
-  if (ownerId && granteeId) {
     const ownerName = connMeta?.ownerName || auth?.currentUser?.displayName || 'A connected user';
     createNotificationRecord({
       recipientId: granteeId,
@@ -571,44 +574,43 @@ export async function upsertOwnerPermissionsForConnectedUser({
   const accessId = `${ownerUid}_${targetPerson.uid}`;
   const eventId = generateConnectionEventId();
 
-  const existingSnap = await withTimeout(getDoc(doc(db, 'patientAccess', accessId)), 10000);
-  const batch = writeBatch(db);
+  // Direct merge write works seamlessly whether `patientAccess/{owner}_{grantee}`
+  // already exists (update) or is being created for the first time (create),
+  // without requiring an extra `getDoc` read or blocking on audit-log writes.
+  await withTimeout(
+    setDoc(
+      doc(db, 'patientAccess', accessId),
+      {
+        accessId,
+        ownerId: ownerUid,
+        patientId: ownerUid,
+        ownerName: ownerProfile?.fullName || auth?.currentUser?.displayName || 'Medi Reminder User',
+        ownerEmail: ownerProfile?.email || auth?.currentUser?.email || '',
+        ownerPhoto: ownerProfile?.profileImage || '',
+        ownerTag: ownerProfile?.profileTag || ownerProfile?.role || 'patient',
+        granteeId: targetPerson.uid,
+        familyMemberId: targetPerson.uid,
+        granteeName: targetPerson.name || 'Family Member',
+        granteeEmail: targetPerson.email || '',
+        granteePhoto: targetPerson.photo || '',
+        granteeTag: targetPerson.tag || 'family_member',
+        relationship: targetPerson.relationship || 'Family Member',
+        accessStatus: 'active',
+        permissions: cleanPerms,
+        grantedBy: ownerUid,
+        requestedAt: serverTimestamp(),
+        grantedAt: serverTimestamp(),
+        revokedAt: null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    ),
+    12000,
+    'Saving permissions timed out.'
+  );
 
-  if (existingSnap.exists()) {
-    batch.update(doc(db, 'patientAccess', accessId), {
-      accessStatus: 'active',
-      permissions: cleanPerms,
-      grantedBy: ownerUid,
-      revokedAt: null,
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.set(doc(db, 'patientAccess', accessId), {
-      accessId,
-      ownerId: ownerUid,
-      patientId: ownerUid,
-      ownerName: ownerProfile?.fullName || auth?.currentUser?.displayName || 'Medi Reminder User',
-      ownerEmail: ownerProfile?.email || auth?.currentUser?.email || '',
-      ownerPhoto: ownerProfile?.profileImage || '',
-      ownerTag: ownerProfile?.profileTag || ownerProfile?.role || 'patient',
-      granteeId: targetPerson.uid,
-      familyMemberId: targetPerson.uid,
-      granteeName: targetPerson.name || 'Family Member',
-      granteeEmail: targetPerson.email || '',
-      granteePhoto: targetPerson.photo || '',
-      granteeTag: targetPerson.tag || 'family_member',
-      relationship: targetPerson.relationship || 'Family Member',
-      accessStatus: 'active',
-      permissions: cleanPerms,
-      grantedBy: ownerUid,
-      requestedAt: serverTimestamp(),
-      grantedAt: serverTimestamp(),
-      revokedAt: null,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  batch.set(doc(db, 'connectionEvents', eventId), {
+  // Record audit event & notification non-blockingly so saving permissions never fails on them
+  setDoc(doc(db, 'connectionEvents', eventId), {
     eventId,
     accessId,
     ownerId: ownerUid,
@@ -617,9 +619,7 @@ export async function upsertOwnerPermissionsForConnectedUser({
     eventType: 'permissions_updated',
     metadata: { grantedCount: Object.values(cleanPerms).filter(Boolean).length },
     timestamp: serverTimestamp(),
-  });
-
-  await withTimeout(batch.commit(), 12000, 'Saving permissions timed out.');
+  }).catch(() => {});
 
   const ownerName = ownerProfile?.fullName || auth?.currentUser?.displayName || 'A connected user';
   createNotificationRecord({

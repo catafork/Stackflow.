@@ -326,15 +326,16 @@ service cloud.firestore {
       );
 
       // Connection request by another user (MUST start pending with ALL permissions false),
-      // OR direct grant created by the data owner themselves.
-      allow create: if isActiveUser()
+      // OR direct grant created by the data owner themselves (equal for Patient, Family Member, Pharmacist).
+      allow create: if isSignedIn() && isNotSuspended()
         && request.resource.data.ownerId is string
         && request.resource.data.granteeId is string
         && request.resource.data.ownerId != request.resource.data.granteeId
         && accessId == (request.resource.data.ownerId + '_' + request.resource.data.granteeId)
         && request.resource.data.permissions is map
         && (
-          (request.resource.data.granteeId == request.auth.uid
+          (isEmailVerified()
+            && request.resource.data.granteeId == request.auth.uid
             && request.resource.data.accessStatus == 'pending'
             && allPermissionsFalse(request.resource.data.permissions))
           || (request.resource.data.ownerId == request.auth.uid
@@ -343,23 +344,37 @@ service cloud.firestore {
         );
 
       // ONLY the data owner can approve, decline, revoke, or modify granted permissions.
-      // The connected user can cancel their own pending request, revoke/leave an active connection,
-      // or re-request after a previous decline/revoke/cancel/expiration with all permissions false.
-      allow update: if isActiveUser()
-        && request.resource.data.ownerId == resource.data.ownerId
-        && request.resource.data.granteeId == resource.data.granteeId
+      // Uses safe `.get()` fallbacks so legacy patientAccess docs (patientId/familyMemberId)
+      // never fail with undefined-field errors when updated by their owner.
+      allow update: if isSignedIn() && isNotSuspended()
         && (
           isAdmin()
-          || (resource.data.ownerId == request.auth.uid
+          || (
+            resource.data.get('ownerId', resource.data.get('patientId', '')) == request.auth.uid
+            && request.resource.data.get('ownerId', request.resource.data.get('patientId', '')) == request.auth.uid
+            && request.resource.data.get('granteeId', request.resource.data.get('familyMemberId', ''))
+               == resource.data.get('granteeId', resource.data.get('familyMemberId', ''))
             && request.resource.data.accessStatus in ['active', 'pending', 'declined', 'revoked', 'cancelled', 'expired']
-            && request.resource.data.permissions is map)
-          || (resource.data.granteeId == request.auth.uid
+            && request.resource.data.permissions is map
+          )
+          || (
+            resource.data.get('granteeId', resource.data.get('familyMemberId', '')) == request.auth.uid
+            && request.resource.data.get('ownerId', request.resource.data.get('patientId', ''))
+               == resource.data.get('ownerId', resource.data.get('patientId', ''))
+            && request.resource.data.get('granteeId', request.resource.data.get('familyMemberId', '')) == request.auth.uid
             && request.resource.data.accessStatus in ['revoked', 'cancelled']
-            && request.resource.data.permissions == resource.data.permissions)
-          || (resource.data.granteeId == request.auth.uid
+            && request.resource.data.permissions == resource.data.permissions
+          )
+          || (
+            isEmailVerified()
+            && resource.data.get('granteeId', resource.data.get('familyMemberId', '')) == request.auth.uid
+            && request.resource.data.get('ownerId', request.resource.data.get('patientId', ''))
+               == resource.data.get('ownerId', resource.data.get('patientId', ''))
+            && request.resource.data.get('granteeId', request.resource.data.get('familyMemberId', '')) == request.auth.uid
             && resource.data.accessStatus in ['declined', 'revoked', 'cancelled', 'expired']
             && request.resource.data.accessStatus == 'pending'
-            && allPermissionsFalse(request.resource.data.permissions))
+            && allPermissionsFalse(request.resource.data.permissions)
+          )
         );
 
       allow delete: if isActiveUser() && (
@@ -908,8 +923,23 @@ service cloud.firestore {
             'medicine_reminder',
             'schedule_update',
             'missed_reminder',
-            'care_update'
+            'care_update',
+            'location'
           ]
+          && (
+            request.resource.data.messageType != 'location'
+            || (
+              request.resource.data.location is map
+              && request.resource.data.location.latitude is number
+              && request.resource.data.location.latitude >= -90
+              && request.resource.data.location.latitude <= 90
+              && request.resource.data.location.longitude is number
+              && request.resource.data.location.longitude >= -180
+              && request.resource.data.location.longitude <= 180
+              && request.resource.data.location.mapsUrl is string
+              && request.resource.data.location.mapsUrl.matches('^https://www\\.google\\.com/maps/search/\\?api=1&query=.*')
+            )
+          )
           && request.resource.data.read == false
           && request.resource.data.get('readAt', null) == null;
 
@@ -1419,6 +1449,239 @@ service cloud.firestore {
       allow delete: if isAdmin()
         || (isActiveUser() && resource.data.ownerId == request.auth.uid)
         || (isActiveUser() && resource.data.uploadedBy == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 28. calls/{callId} & WebRTC Signaling Subcollections
+    // 1-to-1 Voice & Video Calling signaling strictly gated by accepted
+    // connection + explicit `sendMessages` communication permission.
+    // Profile tags (Patient / Family Member / Pharmacist) NEVER grant access.
+    // No audio/video recordings are ever stored.
+    // =========================================================================
+    function isCallParticipant(callData) {
+      return isActiveUser()
+        && (callData.callerId == request.auth.uid || callData.receiverId == request.auth.uid);
+    }
+
+    function isValidCallStatus(status) {
+      return status in [
+        'ringing',
+        'accepted',
+        'connecting',
+        'connected',
+        'rejected',
+        'cancelled',
+        'missed',
+        'ended',
+        'failed'
+      ];
+    }
+
+    function isTerminalCallStatus(status) {
+      return status in ['rejected', 'cancelled', 'missed', 'ended', 'failed'];
+    }
+
+    match /calls/{callId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (resource != null && isCallParticipant(resource.data));
+
+      allow list: if isAdmin()
+        || (isActiveUser() && (
+          resource.data.callerId == request.auth.uid
+          || resource.data.receiverId == request.auth.uid
+        ));
+
+      allow create: if isActiveUser()
+        && request.resource.data.callId == callId
+        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.receiverId is string
+        && request.resource.data.receiverId != request.auth.uid
+        && request.resource.data.callType in ['voice', 'video']
+        && request.resource.data.status == 'ringing'
+        && hasMessagingPermissionBetween(request.auth.uid, request.resource.data.receiverId);
+
+      // Only call participants (or admin) can update call state, answer SDP,
+      // clean signaling blobs, or hide a call from their own call history.
+      // Core call identity is immutable and terminal states cannot return to active.
+      allow update: if isAdmin()
+        || (
+          isCallParticipant(resource.data)
+          && request.resource.data.callId == resource.data.callId
+          && request.resource.data.callerId == resource.data.callerId
+          && request.resource.data.receiverId == resource.data.receiverId
+          && request.resource.data.callType == resource.data.callType
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isValidCallStatus(request.resource.data.status)
+          && (
+            !isTerminalCallStatus(resource.data.status)
+            || request.resource.data.status == resource.data.status
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /offerCandidates/{candidateId} {
+        allow get, list: if isAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/calls/$(callId))
+            && isCallParticipant(get(/databases/$(database)/documents/calls/$(callId)).data)
+          );
+
+        allow create: if isActiveUser()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid
+          && !isTerminalCallStatus(get(/databases/$(database)/documents/calls/$(callId)).data.status);
+
+        allow update: if false;
+
+        allow delete: if isAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/calls/$(callId))
+            && isCallParticipant(get(/databases/$(database)/documents/calls/$(callId)).data)
+          );
+      }
+
+      match /answerCandidates/{candidateId} {
+        allow get, list: if isAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/calls/$(callId))
+            && isCallParticipant(get(/databases/$(database)/documents/calls/$(callId)).data)
+          );
+
+        allow create: if isActiveUser()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+          && !isTerminalCallStatus(get(/databases/$(database)/documents/calls/$(callId)).data.status);
+
+        allow update: if false;
+
+        allow delete: if isAdmin()
+          || (
+            isActiveUser()
+            && exists(/databases/$(database)/documents/calls/$(callId))
+            && isCallParticipant(get(/databases/$(database)/documents/calls/$(callId)).data)
+          );
+      }
+    }
+
+    // =========================================================================
+    // 29. pharmacistMedicineLists/{listId}  (Private Pharmacist-Owned Lists)
+    // Strictly private to the creating user (`createdBy == request.auth.uid`).
+    // Profile tags NEVER grant access to another user's medical records or lists.
+    // =========================================================================
+    match /pharmacistMedicineLists/{listId} {
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null)
+        || (isActiveUser() && resource != null && resource.data.createdBy == request.auth.uid);
+
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+
+      allow create: if isActiveUser()
+        && request.resource.data.listId == listId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.medicines is list
+        && request.resource.data.medicines.size() >= 1
+        && request.resource.data.medicines.size() <= 30
+        && request.resource.data.status in ['active', 'archived'];
+
+      allow update: if isAdmin()
+        || (
+          isActiveUser()
+          && resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.listId == resource.data.listId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.medicines is list
+          && request.resource.data.medicines.size() >= 1
+          && request.resource.data.medicines.size() <= 30
+          && request.resource.data.status in ['active', 'archived', 'deleted']
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+    }
+
+    // =========================================================================
+    // 30. medicineShareCodes/{codeId} & medicineShareTokens/{tokenId}
+    // Document IDs are server-keyed 64-char HMAC-SHA256 digests (`SHARE_CODE_PEPPER`
+    // is never exposed to clients). Never publicly listable; revoked or expired
+    // credentials are rejected directly in Firestore rules as well as the backend.
+    // =========================================================================
+    match /medicineShareCodes/{codeId} {
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null && codeId.size() == 64)
+        || (isActiveUser() && resource != null && resource.data.createdBy == request.auth.uid)
+        || (
+          isActiveUser()
+          && resource != null
+          && codeId.size() == 64
+          && resource.data.status == 'active'
+          && resource.data.expiresAt > request.time
+        );
+
+      allow create: if isActiveUser()
+        && codeId.size() == 64
+        && request.resource.data.codeId == codeId
+        && request.resource.data.codeHash == codeId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.listId is string
+        && request.resource.data.status == 'active';
+
+      allow update: if isAdmin()
+        || (
+          isActiveUser()
+          && resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.codeId == resource.data.codeId
+          && request.resource.data.listId == resource.data.listId
+          && request.resource.data.status in ['active', 'revoked', 'expired']
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+    }
+
+    match /medicineShareTokens/{tokenId} {
+      allow list: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+
+      allow get: if isAdmin()
+        || (isActiveUser() && resource == null && tokenId.size() == 64)
+        || (isActiveUser() && resource != null && resource.data.createdBy == request.auth.uid)
+        || (
+          isActiveUser()
+          && resource != null
+          && tokenId.size() == 64
+          && resource.data.status == 'active'
+          && resource.data.expiresAt > request.time
+        );
+
+      allow create: if isActiveUser()
+        && tokenId.size() == 64
+        && request.resource.data.tokenId == tokenId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.codeId is string
+        && request.resource.data.status == 'active';
+
+      allow update: if isAdmin()
+        || (
+          isActiveUser()
+          && resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.tokenId == resource.data.tokenId
+          && request.resource.data.status in ['active', 'revoked', 'expired']
+        );
+
+      allow delete: if isAdmin()
+        || (isActiveUser() && resource.data.createdBy == request.auth.uid);
     }
 
     // Default deny for everything else
