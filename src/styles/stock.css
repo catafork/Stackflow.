@@ -1,0 +1,34 @@
+.stock {
+  margin-block: 16px;
+  padding: 12px;
+  background: #f5f7f9;
+  border-left: 4px solid #0f766e;
+  overflow-wrap: anywhere;
+  color: #102a43;
+}
+.stock p {
+  margin-block: 8px;
+}
+.stock .stock-warning {
+  color: #92400e;
+  font-weight: 700;
+}
+.stock summary {
+  cursor: pointer;
+  padding-block: 14px;
+}
+.stock form,
+.stock label {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.stock :is(input, select, button) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  white-space: normal;
+}
+.stock button {
+  margin-block: 4px;
+}

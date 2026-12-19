@@ -1,0 +1,71 @@
+.invite-review,
+.invite-actions {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 16px 0;
+}
+.invite-review .button,
+.invite-actions .button {
+  width: 100%;
+}
+.invite-code {
+  text-align: center;
+}
+.invite-code img,
+.invite-camera {
+  width: min(100%, 300px);
+  height: auto;
+  display: block;
+  margin: auto;
+}
+.invite-camera {
+  max-height: 50dvh;
+}
+.invite-code output {
+  font-size: 1.45rem;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  display: block;
+}
+.invite-review img {
+  width: 96px;
+  max-height: 96px;
+  object-fit: contain;
+}
+.invite-review input {
+  min-width: 0;
+}
+.invite-review label,
+.invite-review form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.invite-code + .actions {
+  margin-top: 16px;
+}
+@media (min-width: 768px) {
+  .invite-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .invite-actions .button {
+    width: auto;
+  }
+}
+.dashboard dialog .invite-code img {
+  width: min(100%, 300px);
+  height: auto;
+  max-width: 100%;
+  max-height: none;
+}
+.dashboard dialog:has(.invite-review, .invite-code, .invite-camera) {
+  overflow-wrap: anywhere;
+}
+.invite-review input[type='file'] {
+  max-width: 100%;
+}
+.invite-review input[autocomplete='off'] {
+  font-size: 1.15rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

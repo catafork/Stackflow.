@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    function role(expected) {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == expected;
+    }
+    function ownPatient() {
+      return role('patient') && resource.data.patientId == request.auth.uid;
+    }
+    function ownPharmacy() {
+      return role('pharmacist') && resource.data.pharmacistId == request.auth.uid;
+    }
+    function approved(id) {
+      let link = get(/databases/$(database)/documents/connections/$(id)).data;
+      return link.status == 'approved' && link.pharmacistId == request.auth.uid
+        && link.patientId == resource.data.patientId;
+    }
+    function circleAccess(patientId, roster) {
+      let entry = get(/databases/$(database)/documents/users/$(patientId)/careCircle/$(request.auth.uid)).data;
+      let link = get(/databases/$(database)/documents/connections/$(entry.connectionId)).data;
+      return link.familyId == request.auth.uid && link.patientId == patientId
+        && link.status == 'approved' && link.monitoring == true && link.grantId == entry.grantId
+        && (!roster || link.showCircle == true);
+    }
+    match /users/{patientId}/careCircle/{member} {
+      allow read: if role('family') && circleAccess(patientId,true);
+    }
+    match /connections/{id} {
+      allow read: if ownPatient() || ownPharmacy() ||
+        (role('family') && resource.data.familyId == request.auth.uid);
+    }
+    match /{kind}/{id} {
+      allow read: if kind in ['prescriptions','prescriptionHistory','medicationOccurrences']
+        && (ownPatient() || (ownPharmacy() && approved(resource.data.connectionId))
+          || (role('family') && circleAccess(resource.data.patientId,false)));
+    }
+    match /careEvents/{id} {
+      allow read: if ownPatient() || (role('family') && circleAccess(resource.data.patientId,false)
+        && (resource.data.scope=='care' || (resource.data.scope=='connection'
+          && resource.data.entityId==get(/databases/$(database)/documents/users/$(resource.data.patientId)/careCircle/$(request.auth.uid)).data.connectionId)));
+    }
+    match /assistanceRequests/{id} {
+      allow read: if ownPatient() || (role('family') && circleAccess(resource.data.patientId,false));
+    }
+    function familyGrant(id) {
+      let link = get(/databases/$(database)/documents/connections/$(id)).data;
+      return link.familyId == request.auth.uid && link.status == 'approved'
+        && resource.data.patientId == link.patientId && resource.data.grantId == link.grantId;
+    }
+    match /notifications/{id} {
+      allow read: if role('patient') && resource.data.recipientId == request.auth.uid;
+      allow read: if role('family') && resource.data.recipientId == request.auth.uid
+        && familyGrant(resource.data.connectionId);
+    }
+    // invitations, invitationKeys, reviews and invitationLimits intentionally
+    // have no client grants, including for issuers. Use the authenticated API.
+    // Only the token-verifying clinical API may mutate records or resolve codes.
+  }
+}

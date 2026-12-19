@@ -1,0 +1,11 @@
+test-results/
+playwright-report/
+node_modules/
+dist/
+.env*
+!.env.example
+*.log
+.firebase/
+*serviceAccount*.json
+*firebase-adminsdk*.json
+qa-screens/

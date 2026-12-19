@@ -1,0 +1,232 @@
+.family-home,
+.monitor-grid,
+.monitor-grid > div,
+.care-grid,
+.family-home form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.family-home .care-row,
+.care-actions,
+.relatives {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.family-home .care-row {
+  justify-content: space-between;
+}
+.family-home > .care-row > label {
+  width: min(100%, 320px);
+}
+.family-home .identity {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.family-home .identity p {
+  margin: 2px 0;
+}
+.family-home small,
+.inbox small {
+  display: block;
+  color: var(--copy);
+  font-size: 0.9rem;
+}
+.family-home article,
+.inbox article {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.family-home article p,
+.inbox p {
+  margin: 4px 0;
+}
+.family-home .rate {
+  display: block;
+  color: var(--hover);
+  font-size: 1.4rem;
+  margin: 12px 0 4px;
+}
+.family-home progress {
+  width: 100%;
+  accent-color: var(--teal);
+}
+.family-home .record {
+  font-weight: 650;
+}
+.family-home .taken {
+  color: #126636;
+}
+.family-home .skipped {
+  color: #9a3023;
+}
+.family-home .unconfirmed,
+.family-home .pending_confirmation {
+  color: #794400;
+}
+.family-home .snoozed {
+  color: #14538b;
+}
+.family-home summary,
+.case-link {
+  font-weight: 600;
+  padding: 10px 0;
+  color: var(--hover);
+  min-height: 44px;
+}
+.case-link {
+  display: block;
+  text-decoration: underline;
+}
+.family-home .events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.family-home .events li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-transform: capitalize;
+}
+.family-home .trend {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(20px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  font-size: 0.92rem;
+}
+.trend:hover,
+.trend[aria-pressed='true'] {
+  background: var(--tint);
+}
+.care-actions a,
+.care-actions button:not(.button),
+.attention button,
+.relative {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--hover);
+  font-weight: 600;
+}
+.attention button {
+  margin: 8px 8px 0 0;
+}
+.relative {
+  display: grid;
+  text-align: left;
+}
+.relatives:empty {
+  display: none;
+}
+.care-actions a:hover,
+.care-actions button:hover,
+.attention button:hover,
+.relative:hover {
+  box-shadow: inset 0 0 0 2px var(--teal);
+}
+.family main .needs-care,
+.attention-text {
+  border-left: 4px solid #d97706;
+  background: #fff9ed;
+}
+.family-home article:has(.record) {
+  border-left: 3px solid #92c5be;
+  padding: 12px 0 0 16px;
+}
+.inbox .icon {
+  position: relative;
+}
+.inbox i {
+  position: absolute;
+  right: 9px;
+  top: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--teal);
+  border: 1px solid white;
+}
+.inbox .unread {
+  padding: 12px;
+  background: var(--tint);
+  border-left: 3px solid var(--teal);
+}
+.inbox .care-grid {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.inbox label.inline {
+  display: flex;
+}
+.inbox dialog {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.family .nav-list {
+  flex-wrap: wrap;
+}
+@media (min-width: 760px) {
+  .monitor-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  }
+  .care-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 759px) {
+  .monitor-grid > div {
+    display: contents;
+  }
+  .monitor-grid .needs-care {
+    order: -1;
+  }
+  .family-home > .care-row > label {
+    width: 100%;
+  }
+}
+@media (max-width: 900px) {
+  .family .nav-list {
+    display: flex;
+    justify-content: center;
+    gap: 0;
+  }
+  .family .nav-list button {
+    padding: 6px 8px;
+    font-size: 0.85rem;
+    justify-content: center;
+  }
+  .family .nav-list svg {
+    display: none;
+  }
+}
+@media (max-width: 580px) {
+  .family .nav-list button {
+    font-size: 0.8rem;
+    padding: 6px;
+    flex: auto;
+  }
+  .family-home .button {
+    width: 100%;
+  }
+}
+.family-home section > .care-grid,
+.family-home section > label,
+.family-home form {
+  margin-top: 16px;
+}
+.family-home .attention button:first-of-type {
+  background: var(--warm);
+  color: var(--amber);
+}
