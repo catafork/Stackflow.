@@ -54,8 +54,13 @@ export function ReportsPage() {
   const { activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
+  const requestedTab = searchParams.get('tab') || '';
   const [selectedOwnerId, setSelectedOwnerId] = useState('self');
-  const [activeTab, setActiveTab] = useState('overview'); // overview | daily | weekly | monthly | connected
+  const [activeTab, setActiveTab] = useState(
+    ['overview', 'daily', 'weekly', 'monthly', 'connected'].includes(requestedTab)
+      ? requestedTab
+      : 'overview'
+  ); // overview | daily | weekly | monthly | connected
 
   // Reusable date range filter state
   const [rangePreset, setRangePreset] = useState('this_week');
@@ -81,6 +86,12 @@ export function ReportsPage() {
       }),
     [activeOutgoing]
   );
+
+  useEffect(() => {
+    if (['overview', 'daily', 'weekly', 'monthly', 'connected'].includes(requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   useEffect(() => {
     if (!requestedOwner) return;

@@ -1,561 +1,407 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BarChart3,
-  Bell,
-  CalendarClock,
   Check,
-  Copy,
-  ExternalLink,
-  KeyRound,
-  MessageSquare,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Cloud,
   Package,
-  Pill,
-  Plus,
-  ShieldCheck,
-  Stethoscope,
-  Tag,
-  User,
-  Users,
+  PlusCircle,
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
-import { StatusBadge } from '../../components/common/StatusBadge';
-import { PermissionMatrix } from '../../components/connections/PermissionMatrix';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useReminders } from '../../hooks/useReminders';
-import { subscribeToPatientMedicines } from '../../services/medicineService';
-import { subscribeToPatientSchedules } from '../../services/medicineScheduleService';
-import {
-  generateCareInviteCode,
-  getActiveCareInvites,
-  updateUserProfile,
-} from '../../services/userService';
-import {
-  buildUpcomingScheduleList,
-  formatTime12Hour,
-} from '../../utils/medicineValidation';
-import {
-  calculateProfileCompleteness,
-  getProfileTagLabel,
-  PROFILE_TAGS,
-} from '../../utils/validation';
+import { formatTime12Hour } from '../../utils/medicineValidation';
+import { sanitizePermissions } from '../../utils/validation';
 
-const TAG_ICONS = {
-  patient: ShieldCheck,
-  family_member: Users,
-  pharmacist: Stethoscope,
-};
-
-export function UnifiedDashboard() {
-  const { firebaseUser, userProfile, setUserProfile } = useAuth();
-  const {
-    pendingIncoming,
-    activeIncoming,
-    activeOutgoing,
-    loading: connectionsLoading,
-  } = useConnections();
-
-  const { categorized: todayReminders } = useReminders({
-    targetUserId: firebaseUser?.uid || null,
-    canView: Boolean(firebaseUser?.uid),
-    canSync: Boolean(firebaseUser?.uid),
-    canRecord: Boolean(firebaseUser?.uid),
-  });
-
-  const [medicines, setMedicines] = useState([]);
-  const [schedules, setSchedules] = useState([]);
-  const [invites, setInvites] = useState([]);
-  const [generatingCode, setGeneratingCode] = useState(false);
-  const [updatingTag, setUpdatingTag] = useState(false);
-  const [copiedId, setCopiedId] = useState(false);
-  const [copiedCode, setCopiedCode] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-
-  const currentTag = userProfile?.profileTag || userProfile?.role || 'patient';
-
-  useEffect(() => {
-    if (!firebaseUser?.uid) return undefined;
-
-    const unsubMeds = subscribeToPatientMedicines(firebaseUser.uid, setMedicines, () => {});
-    const unsubSch = subscribeToPatientSchedules(firebaseUser.uid, setSchedules, () => {});
-    getActiveCareInvites(firebaseUser.uid)
-      .then(setInvites)
-      .catch(() => {});
-
-    return () => {
-      unsubMeds();
-      unsubSch();
-    };
-  }, [firebaseUser?.uid]);
-
-  const activeMedicines = useMemo(
-    () => medicines.filter((m) => m.status === 'active'),
-    [medicines]
-  );
-
-  const upcomingSchedules = useMemo(() => {
-    const medMap = {};
-    for (const m of medicines) {
-      medMap[m.docId || m.medicineId] = m;
-    }
-    return buildUpcomingScheduleList(schedules, medMap, {});
-  }, [medicines, schedules]);
-
-  const completeness = useMemo(
-    () => calculateProfileCompleteness(userProfile),
-    [userProfile]
-  );
-
-  const handleTagSwitch = async (nextTag) => {
-    if (nextTag === currentTag || updatingTag) return;
-    setError('');
-    setNotice('');
-    setUpdatingTag(true);
-    try {
-      const saved = await updateUserProfile(firebaseUser.uid, { profileTag: nextTag });
-      setUserProfile((prev) => (prev ? { ...prev, ...saved } : prev));
-      setNotice(
-        `Profile tag updated to "${getProfileTagLabel(nextTag)}". Tags are editable display labels and never restrict your permissions.`
-      );
-    } catch (err) {
-      setError(err.message || 'Could not update your profile tag.');
-    } finally {
-      setUpdatingTag(false);
-    }
+function split12HourTime(hhmm = '08:00') {
+  const formatted = formatTime12Hour(hhmm);
+  const parts = formatted.split(' ');
+  return {
+    time: parts[0] || formatted,
+    period: parts[1] || '',
   };
+}
 
-  const handleGenerateInvite = async () => {
-    setError('');
-    setNotice('');
-    setGeneratingCode(true);
-    try {
-      const created = await generateCareInviteCode(
-        firebaseUser.uid,
-        userProfile?.fullName || firebaseUser.displayName || 'Medi Alarm User',
-        currentTag
-      );
-      setInvites((prev) => [created, ...prev]);
-      setNotice(`Invite code ${created.inviteCode} generated! Share it so someone can request access.`);
-    } catch (err) {
-      setError(err.message || 'Could not generate invite code.');
-    } finally {
-      setGeneratingCode(false);
-    }
-  };
-
-  const handleCopy = async (text, target) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      if (target === 'uid') {
-        setCopiedId(true);
-        setTimeout(() => setCopiedId(false), 2000);
-      } else {
-        setCopiedCode(text);
-        setTimeout(() => setCopiedCode(''), 2000);
-      }
-    } catch {
-      setNotice(`Copied value: ${text}`);
-    }
-  };
-
-  const initials = (userProfile?.fullName || firebaseUser?.email || 'U')
+function getInitials(name = 'U') {
+  return String(name)
     .split(' ')
     .map((n) => n[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
+}
+
+export function UnifiedDashboard() {
+  const { firebaseUser, userProfile } = useAuth();
+  const { pendingIncoming, activeOutgoing } = useConnections();
+
+  const [selectedOwnerId, setSelectedOwnerId] = useState('self');
+
+  // Connected members whose schedule/reminders this user is authorized to view
+  const viewableConnections = useMemo(
+    () =>
+      activeOutgoing.filter((conn) => {
+        const p = sanitizePermissions(conn.permissions);
+        return (
+          p.viewReminderStatuses ||
+          p.viewMedicines ||
+          p.viewMedicineSchedules ||
+          p.viewReminderHistory ||
+          p.recordReminders
+        );
+      }),
+    [activeOutgoing]
+  );
+
+  const isViewingSelf = selectedOwnerId === 'self';
+  const activeConn = useMemo(
+    () =>
+      isViewingSelf
+        ? null
+        : viewableConnections.find((c) => (c.ownerId || c.patientId) === selectedOwnerId) || null,
+    [isViewingSelf, viewableConnections, selectedOwnerId]
+  );
+
+  const effectiveTargetUid = isViewingSelf
+    ? firebaseUser?.uid || null
+    : activeConn
+      ? selectedOwnerId
+      : firebaseUser?.uid || null;
+
+  const activePerms = sanitizePermissions(activeConn?.permissions);
+
+  const {
+    categorized: todayReminders,
+    medicineMap,
+    loading: remindersLoading,
+  } = useReminders({
+    targetUserId: effectiveTargetUid,
+    canView: Boolean(effectiveTargetUid),
+    canSync: isViewingSelf || activePerms.editMedicines,
+    canRecord: isViewingSelf || activePerms.recordReminders,
+  });
+
+  const displayFullName = isViewingSelf
+    ? userProfile?.fullName || firebaseUser?.displayName || 'Account'
+    : activeConn?.ownerName || 'Connected User';
+
+  const firstName = (userProfile?.fullName || firebaseUser?.displayName || 'there')
+    .trim()
+    .split(/\s+/)[0];
+
+  const viewedFirstName = displayFullName.trim().split(/\s+/)[0];
+
+  const todayFormatted = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const totalToday = todayReminders.stats.total;
+  const takenToday = todayReminders.stats.taken;
+  const upcomingToday = todayReminders.upcoming.length;
+  const unconfirmedToday = todayReminders.dueNow.length + todayReminders.stats.skipped;
+  const missedToday = todayReminders.stats.missed;
+  const progressPct = totalToday > 0 ? Math.round((takenToday / totalToday) * 100) : 0;
+
+  const orderedTodayList = useMemo(
+    () => [
+      ...todayReminders.dueNow,
+      ...todayReminders.overdue,
+      ...todayReminders.upcoming,
+      ...todayReminders.completed,
+    ],
+    [todayReminders]
+  );
+
+  const renderStatusPill = (status) => {
+    if (status === 'taken') {
+      return (
+        <span className="pill-soft-green">
+          <CheckCircle2 size={12} />
+          <span>Taken</span>
+        </span>
+      );
+    }
+    if (status === 'due') {
+      return (
+        <span className="pill-soft-yellow">
+          <Clock size={12} />
+          <span>Due Now</span>
+        </span>
+      );
+    }
+    if (status === 'missed') {
+      return (
+        <span className="pill-soft-red">
+          <Clock size={12} />
+          <span>Missed</span>
+        </span>
+      );
+    }
+    if (status === 'skipped') {
+      return (
+        <span className="pill-soft-yellow">
+          <Clock size={12} />
+          <span>Skipped</span>
+        </span>
+      );
+    }
+    return (
+      <span className="pill-soft-yellow">
+        <Clock size={12} />
+        <span>Upcoming</span>
+      </span>
+    );
+  };
 
   return (
-    <div className="container">
-      {/* Hero Banner */}
-      <section className="hero-banner mb-2">
-        <div className="hero-banner-content">
-          {userProfile?.profileImage ? (
-            <img src={userProfile.profileImage} alt={userProfile.fullName} className="avatar" />
-          ) : (
-            <div className="avatar">{initials}</div>
-          )}
-          <div>
-            <div className="flex-row" style={{ gap: '0.5rem' }}>
-              <h1 style={{ margin: 0, fontSize: '1.5rem' }}>
-                Welcome, {userProfile?.fullName || 'Medi Alarm User'}
-              </h1>
-              <span className="badge badge-info">{getProfileTagLabel(currentTag)}</span>
-            </div>
-            <p className="text-muted text-sm" style={{ margin: '0.25rem 0 0' }}>
-              Manage your medicines, share invite codes, and control exact permissions for everyone
-              you connect with.
-            </p>
-          </div>
+    <div className="container" style={{ maxWidth: '880px' }}>
+      {/* Clean Greeting Header */}
+      <div className="home-greeting">
+        <div>
+          <h1>Hello, {firstName}</h1>
+          <p className="home-greeting-date">{todayFormatted}</p>
         </div>
 
-        <div className="flex-row">
-          <Link to="/refills" className="btn btn-secondary">
-            <Package size={16} />
-            <span>Refills</span>
-          </Link>
-          <Link to="/reports" className="btn btn-secondary">
-            <BarChart3 size={16} />
-            <span>Reports</span>
-          </Link>
-          <Link to="/messages" className="btn btn-secondary">
-            <MessageSquare size={16} />
-            <span>Messages</span>
-          </Link>
-          <Link to="/reminders" className="btn btn-secondary">
-            <Bell size={16} />
-            <span>
-              Reminders
-              {todayReminders.stats.dueCount > 0
-                ? ` (${todayReminders.stats.dueCount} due)`
-                : ''}
-            </span>
-          </Link>
-          <Link to="/medicines/new" className="btn btn-primary">
-            <Plus size={16} />
-            <span>Add Medicine</span>
-          </Link>
-        </div>
-      </section>
+        <Link to="/medicines/new" className="btn btn-primary btn-sm">
+          <PlusCircle size={16} />
+          <span>Add Medicine</span>
+        </Link>
+      </div>
 
-      {error && (
-        <div className="mb-2">
-          <AlertBanner type="danger">{error}</AlertBanner>
-        </div>
-      )}
-      {notice && (
-        <div className="mb-2">
-          <AlertBanner type="success">{notice}</AlertBanner>
-        </div>
-      )}
-
+      {/* Only show pending request alert when there is actually a request waiting */}
       {pendingIncoming.length > 0 && (
         <div className="mb-2">
           <AlertBanner type="warning">
             <div className="flex-between" style={{ width: '100%' }}>
               <span>
-                You have <strong>{pendingIncoming.length}</strong> pending connection request
-                {pendingIncoming.length > 1 ? 's' : ''} awaiting your approval and permission
-                selection.
+                <strong>{pendingIncoming.length}</strong> family connection request
+                {pendingIncoming.length > 1 ? 's' : ''} awaiting your approval.
               </span>
               <Link to="/connections" className="btn btn-primary btn-sm">
-                Review Requests
+                Review
               </Link>
             </div>
           </AlertBanner>
         </div>
       )}
 
-      {/* Summary Stats */}
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div>
-            <div className="stat-label">My Active Medicines</div>
-            <div className="stat-value">{activeMedicines.length}</div>
-          </div>
-          <Pill size={24} color="#0f766e" />
-        </div>
-
-        <div className="stat-card">
-          <div>
-            <div className="stat-label">Today&apos;s Taken / Total</div>
-            <div className="stat-value">
-              {todayReminders.stats.taken} / {todayReminders.stats.total}
-            </div>
-          </div>
-          <CalendarClock size={24} color="#0f766e" />
-        </div>
-
-        <div className="stat-card">
-          <div>
-            <div className="stat-label">People With Access to Me</div>
-            <div className="stat-value">{activeIncoming.length}</div>
-          </div>
-          <ShieldCheck size={24} color="#0f766e" />
-        </div>
-
-        <div className="stat-card">
-          <div>
-            <div className="stat-label">Connected Care Profiles</div>
-            <div className="stat-value">{activeOutgoing.length}</div>
-          </div>
-          <Users size={24} color="#0f766e" />
-        </div>
-      </div>
-
-      {/* Main Balanced 2-Column Grid */}
-      <div className="dashboard-grid">
-        {/* Card 1: My Medicines & Upcoming Reminders */}
-        <article className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">My Medicines &amp; Schedules</h2>
-              <p className="card-subtitle">Live overview of your active prescriptions and times</p>
-            </div>
-            <Pill size={22} color="#0f766e" />
-          </div>
-
-          <div className="card-body form-stack">
-            {activeMedicines.length === 0 ? (
-              <div className="section-subcard text-muted text-sm">
-                No active medicines yet. Add your first medicine record to start tracking daily
-                schedules.
-              </div>
-            ) : (
-              activeMedicines.slice(0, 4).map((med) => {
-                const medId = med.docId || med.medicineId;
-                const medTimes = upcomingSchedules
-                  .filter((u) => u.medicineId === medId)
-                  .map((u) => formatTime12Hour(u.scheduledTime));
-                return (
-                  <div key={medId} className="section-subcard flex-between">
-                    <div>
-                      <Link to={`/medicines/${medId}`} style={{ fontWeight: 700 }}>
-                        {med.medicineName} ({med.strength})
-                      </Link>
-                      <div className="text-muted text-sm">
-                        {med.dosageInstructions} · {med.frequency}
-                      </div>
-                      {medTimes.length > 0 && (
-                        <div className="flex-row mt-1">
-                          {medTimes.slice(0, 4).map((t, idx) => (
-                            <span key={idx} className="time-chip">
-                              <Bell size={11} /> {t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <StatusBadge status={med.status} />
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="card-footer">
-            <Link to="/reminders" className="btn btn-secondary btn-sm">
-              <Bell size={15} />
-              <span>Today&apos;s Reminders</span>
-            </Link>
-            <Link to="/medicines" className="btn btn-ghost btn-sm">
-              All Medicines
-            </Link>
-            <Link to="/medicines/new" className="btn btn-primary btn-sm">
-              <Plus size={15} />
-              <span>Add Medicine</span>
-            </Link>
-          </div>
-        </article>
-
-        {/* Card 2: Access Control & Invite Codes */}
-        <article className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">Share Access With an Invite Code</h2>
-              <p className="card-subtitle">
-                You choose who connects and exactly which permissions they receive
-              </p>
-            </div>
-            <KeyRound size={22} color="#0f766e" />
-          </div>
-
-          <div className="card-body form-stack">
-            {invites.length > 0 ? (
-              <div className="section-subcard flex-between">
-                <div>
-                  <div className="text-muted text-sm">Active Invite Code</div>
-                  <div className="code-copy-row mt-1">
-                    <span className="code-copy-value">{invites[0].inviteCode}</span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleCopy(invites[0].inviteCode, 'invite')}
-                    >
-                      {copiedCode === invites[0].inviteCode ? (
-                        <Check size={14} />
-                      ) : (
-                        <Copy size={14} />
-                      )}
-                      <span>{copiedCode === invites[0].inviteCode ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-                <span className="badge badge-success">Active</span>
-              </div>
-            ) : (
-              <div className="section-subcard text-muted text-sm">
-                Generate a temporary 8-character invite code so a family member, caregiver, or
-                pharmacist can request access to your data.
-              </div>
-            )}
-
-            <div className="section-subcard flex-between">
-              <span className="text-sm">
-                <strong>{activeIncoming.length}</strong> connected user
-                {activeIncoming.length === 1 ? '' : 's'} currently have access to your data
-              </span>
-              {pendingIncoming.length > 0 && (
-                <span className="badge badge-warning">{pendingIncoming.length} Pending</span>
-              )}
-            </div>
-          </div>
-
-          <div className="card-footer">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleGenerateInvite}
-              disabled={generatingCode}
-            >
-              <KeyRound size={15} />
-              <span>{generatingCode ? 'Generating...' : 'Generate Code'}</span>
-            </button>
-            <Link to="/connections" className="btn btn-primary btn-sm">
-              Manage Permissions
-            </Link>
-          </div>
-        </article>
-
-        {/* Card 3: Connected Care Profiles */}
-        <article className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">Connected Care Profiles</h2>
-              <p className="card-subtitle">
-                People who approved your connection and granted you access
-              </p>
-            </div>
-            <Users size={22} color="#0f766e" />
-          </div>
-
-          <div className="card-body form-stack">
-            {connectionsLoading ? (
-              <div className="text-muted text-sm">Loading connected profiles...</div>
-            ) : activeOutgoing.length === 0 ? (
-              <div className="section-subcard text-muted text-sm">
-                You aren&apos;t connected to anyone else&apos;s workspace yet. Enter their invite
-                code on the Connections page to request access.
-              </div>
-            ) : (
-              activeOutgoing.slice(0, 3).map((conn) => {
-                const ownerId = conn.ownerId || conn.patientId;
-                return (
-                  <div key={conn.id || conn.accessId} className="section-subcard form-stack">
-                    <div className="flex-between">
-                      <div>
-                        <strong>{conn.ownerName || 'Connected User'}</strong>
-                        <span className="badge badge-info" style={{ marginLeft: '0.45rem' }}>
-                          {getProfileTagLabel(conn.ownerTag)}
-                        </span>
-                      </div>
-                      <Link to={`/connected/${ownerId}`} className="btn btn-primary btn-sm">
-                        <ExternalLink size={14} />
-                        <span>Open</span>
-                      </Link>
-                    </div>
-                    <PermissionMatrix permissions={conn.permissions} showDenied={false} />
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="card-footer">
-            <Link to="/connections" className="btn btn-secondary btn-sm">
-              Connect With Invite Code
-            </Link>
-          </div>
-        </article>
-
-        {/* Card 4: Editable Profile Tag & Account Summary */}
-        <article className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">My Profile &amp; Editable Tag</h2>
-              <p className="card-subtitle">
-                Switch your profile label anytime — tags never restrict app capabilities
-              </p>
-            </div>
-            <Tag size={22} color="#0f766e" />
-          </div>
-
-          <div className="card-body form-stack">
-            <div>
-              <div className="form-label mb-1">Profile Tag (Display Label Only)</div>
-              <div className="tag-pill-group" role="group" aria-label="Switch profile tag">
-                {PROFILE_TAGS.map((tag) => {
-                  const Icon = TAG_ICONS[tag.value];
-                  const active = currentTag === tag.value;
-                  return (
-                    <button
-                      key={tag.value}
-                      type="button"
-                      className={`tag-pill-btn ${active ? 'active' : ''}`}
-                      disabled={updatingTag}
-                      aria-pressed={active}
-                      onClick={() => handleTagSwitch(tag.value)}
-                    >
-                      <Icon size={15} />
-                      <span>{tag.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex-between text-sm mb-1">
-                <span>Profile Completeness</span>
-                <strong>{completeness.percent}%</strong>
-              </div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${completeness.percent}%` }} />
-              </div>
-            </div>
-
-            <ul className="info-list">
-              <li className="info-row">
-                <span className="info-key">Account ID</span>
-                <span className="info-val">
-                  <span className="code-copy-row">
-                    <span className="code-copy-value" title={firebaseUser?.uid}>
-                      {firebaseUser?.uid}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleCopy(firebaseUser?.uid, 'uid')}
-                    >
-                      {copiedId ? <Check size={13} /> : <Copy size={13} />}
-                    </button>
-                  </span>
+      {/* 1. Schedule Switcher Card (Soft Ice-Blue — Inspired by Sample UI) */}
+      <section className="schedule-switcher-card mb-2" aria-label="Schedule switcher">
+        <div className="flex-between">
+          <div className="flex-row" style={{ gap: '0.85rem' }}>
+            <div className="chat-avatar-wrap">
+              {(isViewingSelf ? userProfile?.profileImage : activeConn?.ownerPhoto) ? (
+                <img
+                  src={isViewingSelf ? userProfile.profileImage : activeConn.ownerPhoto}
+                  alt={displayFullName}
+                  className="avatar avatar-sm"
+                />
+              ) : (
+                <span className="avatar avatar-sm avatar-teal" aria-hidden="true">
+                  {getInitials(displayFullName)}
                 </span>
-              </li>
-              <li className="info-row">
-                <span className="info-key">Phone</span>
-                <span className="info-val">{userProfile?.phoneNumber || 'Not set'}</span>
-              </li>
-              <li className="info-row">
-                <span className="info-key">Emergency Contact</span>
-                <span className="info-val">{userProfile?.emergencyContact || 'Not set'}</span>
-              </li>
-            </ul>
+              )}
+              <span className="presence-dot online" />
+            </div>
+
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary)' }}>
+                {isViewingSelf ? 'Viewing My Schedule' : 'Viewing Connected Schedule'}
+              </div>
+              <div style={{ fontSize: '1.08rem', fontWeight: 800 }}>{displayFullName}</div>
+            </div>
           </div>
 
-          <div className="card-footer">
-            <Link to="/profile" className="btn btn-secondary btn-sm">
-              <User size={15} />
-              <span>Edit Profile</span>
-            </Link>
-            <Link to="/settings" className="btn btn-ghost btn-sm">
-              Account Settings
+          <Link
+            to={isViewingSelf ? '/reminders' : `/connected/${selectedOwnerId}`}
+            style={{ fontWeight: 700, fontSize: '0.92rem' }}
+          >
+            {isViewingSelf ? 'Reminders' : 'Workspace'}
+          </Link>
+        </div>
+
+        <div className="switcher-pill-row" role="group" aria-label="Switch viewed schedule">
+          <button
+            type="button"
+            className={`switcher-chip ${isViewingSelf ? 'active' : ''}`}
+            onClick={() => setSelectedOwnerId('self')}
+          >
+            {isViewingSelf && <Check size={14} color="var(--primary)" />}
+            <span>Myself</span>
+          </button>
+
+          {viewableConnections.map((conn) => {
+            const ownerId = conn.ownerId || conn.patientId;
+            const active = selectedOwnerId === ownerId;
+            const shortName = (conn.ownerName || 'Member').trim().split(/\s+/)[0];
+            return (
+              <button
+                key={ownerId}
+                type="button"
+                className={`switcher-chip ${active ? 'active' : ''}`}
+                onClick={() => setSelectedOwnerId(ownerId)}
+              >
+                {active && <Check size={14} color="var(--primary)" />}
+                <span>{shortName}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. Daily Progress Card */}
+      <section className="daily-progress-card mb-2" aria-label="Daily progress">
+        <div className="flex-between">
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
+              {viewedFirstName}&apos;s Daily Progress
+            </h2>
+            <p className="text-muted text-sm" style={{ margin: '0.2rem 0 0' }}>
+              {takenToday} of {totalToday} reminder{totalToday === 1 ? '' : 's'} completed
+            </p>
+          </div>
+          <span className="progress-pct-pill">{progressPct}%</span>
+        </div>
+
+        <div className="progress-track">
+          <div
+            className="progress-fill"
+            style={{
+              width: `${progressPct}%`,
+              background: progressPct >= 80 ? '#15803d' : 'var(--primary)',
+            }}
+          />
+        </div>
+
+        <div className="progress-metrics-4">
+          <div>
+            <div className="progress-metric-num" style={{ color: '#15803d' }}>
+              {takenToday}
+            </div>
+            <div className="progress-metric-lbl">Taken</div>
+          </div>
+          <div>
+            <div className="progress-metric-num" style={{ color: '#d97706' }}>
+              {upcomingToday}
+            </div>
+            <div className="progress-metric-lbl">Upcoming</div>
+          </div>
+          <div>
+            <div className="progress-metric-num" style={{ color: '#7c3aed' }}>
+              {unconfirmedToday}
+            </div>
+            <div className="progress-metric-lbl">Unconfirmed</div>
+          </div>
+          <div>
+            <div className="progress-metric-num" style={{ color: '#dc2626' }}>
+              {missedToday}
+            </div>
+            <div className="progress-metric-lbl">Missed</div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Quick Actions (2x2 Soft Pastel Tiles) */}
+      <section className="mb-2" aria-label="Quick actions">
+        <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.15rem', fontWeight: 800 }}>
+          Quick Actions
+        </h2>
+        <div className="quick-actions-grid">
+          <Link to="/medicines/new" className="quick-action-tile qa-blue">
+            <PlusCircle size={20} />
+            <span>Add Medicine</span>
+          </Link>
+          <Link to="/reminders" className="quick-action-tile qa-mint">
+            <CheckCircle2 size={20} />
+            <span>Reminders</span>
+          </Link>
+          <Link to="/reports" className="quick-action-tile qa-green">
+            <BarChart3 size={20} />
+            <span>Reports</span>
+          </Link>
+          <Link to="/refills" className="quick-action-tile qa-rose">
+            <Package size={20} />
+            <span>Refills</span>
+          </Link>
+        </div>
+      </section>
+
+      {/* 4. Today's Medicines Timeline */}
+      <section aria-label="Today's medicines">
+        <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+            Today&apos;s Medicines
+          </h2>
+          <Link to="/reminders" style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+            View All
+          </Link>
+        </div>
+
+        {remindersLoading ? (
+          <div className="card text-muted text-sm">Loading today&apos;s schedule...</div>
+        ) : orderedTodayList.length === 0 ? (
+          <div className="empty-state">
+            <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+              No medicines scheduled for today
+            </div>
+            <p className="text-muted text-sm" style={{ margin: '0 0 0.85rem' }}>
+              Add a medicine with daily times to start receiving automatic reminders.
+            </p>
+            <Link to="/medicines/new" className="btn btn-primary btn-sm">
+              Add Medicine
             </Link>
           </div>
-        </article>
-      </div>
+        ) : (
+          <div className="form-stack" style={{ gap: '0.7rem' }}>
+            {orderedTodayList.slice(0, 8).map((rem) => {
+              const med = medicineMap[rem.medicineId] || null;
+              const { time, period } = split12HourTime(rem.scheduledTime || '08:00');
+              const subtitleParts = [
+                med?.strength,
+                med?.dosageInstructions,
+                med?.specialInstructions,
+              ].filter(Boolean);
+
+              return (
+                <Link
+                  key={rem.docId || rem.reminderId}
+                  to={isViewingSelf ? '/reminders' : `/connected/${selectedOwnerId}`}
+                  className="med-timeline-card"
+                >
+                  <div className="med-time-box">
+                    <span className="med-time-main">{time}</span>
+                    {period && <span className="med-time-ampm">{period}</span>}
+                  </div>
+
+                  <div className="med-timeline-body">
+                    <div className="med-timeline-title">
+                      {med?.medicineName || 'Scheduled Medicine'}
+                    </div>
+                    <div className="med-timeline-sub">
+                      {subtitleParts.join(' · ') || 'Scheduled dose'}
+                    </div>
+                    <div className="med-timeline-pills">
+                      {renderStatusPill(rem.effectiveStatus || rem.status)}
+                      <span className="pill-soft-teal">
+                        <Cloud size={12} />
+                        <span>Synced</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <ChevronRight size={18} color="var(--text-muted)" />
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

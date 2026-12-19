@@ -1,27 +1,32 @@
 :root {
-  --bg: #f3f6f9;
+  --bg: #f7f9fc;
   --surface: #ffffff;
-  --surface-muted: #f8fafc;
+  --surface-soft: #f0f6ff;
+  --surface-mint: #d9f7ef;
+  --surface-muted: #f5f7fb;
   --text: #0f172a;
-  --text-muted: #475569;
-  --border: #cbd5e1;
-  --border-subtle: #e2e8f0;
-  --primary: #0f766e;
-  --primary-hover: #0d5e58;
-  --primary-soft: #ecfdf5;
-  --primary-border: #99f6e4;
-  --secondary: #0369a1;
-  --secondary-soft: #f0f9ff;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --border: #d8e1ec;
+  --border-strong: #cbd5e1;
+  --border-subtle: #e9eef5;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --primary-border: #bfdbfe;
+  --accent-teal: #0d9488;
+  --secondary: #0d9488;
+  --secondary-soft: #f0fdfa;
   --success: #15803d;
   --success-bg: #dcfce7;
   --warning: #b45309;
   --warning-bg: #fef3c7;
-  --danger: #b91c1c;
+  --danger: #dc2626;
   --danger-bg: #fee2e2;
-  --radius: 14px;
-  --radius-sm: 9px;
-  --shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.16);
+  --radius: 20px;
+  --radius-sm: 12px;
+  --shadow: 0 2px 10px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.14);
   --base-font-size: 15.5px;
 }
 
@@ -84,7 +89,7 @@ code {
 }
 
 :focus-visible {
-  outline: 3px solid rgba(15, 118, 110, 0.4);
+  outline: 3px solid rgba(37, 99, 235, 0.35);
   outline-offset: 2px;
 }
 
@@ -154,8 +159,8 @@ code {
 .brand-icon {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+  border-radius: 11px;
+  background: linear-gradient(135deg, #2563eb 0%, #0d9488 100%);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -2251,6 +2256,684 @@ code {
   border-radius: 999px;
   overflow: hidden;
   background: var(--surface-muted);
+}
+
+/* =====================================================
+   Modern Healthcare UI System (Clean Minimal Redesign)
+   ===================================================== */
+.avatar-teal {
+  background: var(--accent-teal) !important;
+  color: #ffffff !important;
+}
+
+.avatar-blue {
+  background: var(--primary) !important;
+  color: #ffffff !important;
+}
+
+.unread-badge-red {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notif-bell-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.notif-bell-icon-btn:hover {
+  background: var(--surface-muted);
+  border-color: var(--border);
+  text-decoration: none;
+}
+
+.notif-bell-icon-btn .unread-badge-red {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  border: 2px solid var(--surface);
+}
+
+/* Clean Bottom Navigation on Mobile */
+.bottom-nav {
+  display: none;
+}
+
+@media (max-width: 940px) {
+  .bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border-subtle);
+    padding: 0.4rem 0.35rem calc(0.45rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+  }
+
+  .bottom-nav-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.3rem 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .bottom-nav-item:hover {
+    text-decoration: none;
+  }
+
+  .bottom-nav-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 30px;
+    border-radius: 999px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .bottom-nav-item.active {
+    color: var(--primary);
+  }
+
+  .bottom-nav-item.active .bottom-nav-icon {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .bottom-nav-icon .unread-badge-red {
+    position: absolute;
+    top: -4px;
+    right: 4px;
+    border: 2px solid #ffffff;
+  }
+
+  .container {
+    padding-bottom: 5.5rem !important;
+  }
+}
+
+/* Home Greeting & Clean Cards */
+.home-greeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.home-greeting h1 {
+  margin: 0;
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.home-greeting-date {
+  margin: 0.15rem 0 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.schedule-switcher-card {
+  background: var(--surface-soft);
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.switcher-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.switcher-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.switcher-chip:hover {
+  border-color: var(--primary-border);
+}
+
+.switcher-chip.active {
+  border-color: var(--primary);
+  background: #ffffff;
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);
+}
+
+.daily-progress-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.progress-pct-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.42rem 0.85rem;
+  border-radius: 14px;
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.progress-metrics-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  text-align: center;
+  padding-top: 0.25rem;
+}
+
+.progress-metric-num {
+  font-size: 1.22rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.progress-metric-lbl {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
+
+/* Soft Pastel Quick Action Tiles (2x2 on mobile, 4-up on desktop) */
+.quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .quick-actions-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.quick-action-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1rem 1.05rem;
+  border-radius: 16px;
+  font-weight: 700;
+  font-size: 0.92rem;
+  text-decoration: none;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.quick-action-tile:hover {
+  text-decoration: none;
+  transform: translateY(-1px);
+  filter: brightness(0.97);
+}
+
+.qa-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.qa-mint {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.qa-green {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.qa-rose {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+/* Today's Medicine Timeline Card */
+.med-timeline-card {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  padding: 0.95rem 1.1rem;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  text-decoration: none;
+  color: var(--text);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.med-timeline-card:hover {
+  border-color: var(--primary-border);
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.med-time-box {
+  width: 68px;
+  min-height: 62px;
+  flex-shrink: 0;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+}
+
+.med-time-main {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.med-time-ampm {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.med-timeline-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.med-timeline-title {
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.med-timeline-sub {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+
+.med-timeline-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.pill-soft-yellow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.pill-soft-teal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.pill-soft-green {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.pill-soft-red {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #dc2626;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* Family Page Clean Cards & Pill Toggle Switches */
+.invite-hero-card {
+  background: var(--surface-soft);
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.invite-code-big {
+  font-family: 'Cascadia Code', 'Consolas', ui-monospace, monospace;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.monitoring-banner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface-mint);
+  border: 1px solid #a7f3d0;
+  color: var(--text);
+  text-decoration: none;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.monitoring-banner-card:hover {
+  text-decoration: none;
+  transform: translateY(-1px);
+  filter: brightness(0.98);
+}
+
+.monitoring-icon-sq {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-teal);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.family-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.25rem;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+
+.family-action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.btn-outline-blue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 14px;
+  border: 1.5px solid var(--primary);
+  background: #ffffff;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.btn-outline-blue:hover {
+  background: var(--primary-soft);
+  text-decoration: none;
+}
+
+.btn-outline-red {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 14px;
+  border: 1.5px solid #dc2626;
+  background: #ffffff;
+  color: #dc2626;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.btn-outline-red:hover {
+  background: #fef2f2;
+  text-decoration: none;
+}
+
+.perm-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 50px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid #94a3b8;
+  background: #e2e8f0;
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.toggle-switch.on {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.toggle-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.toggle-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: transform 0.18s ease, background-color 0.18s ease;
+}
+
+.toggle-switch.on .toggle-thumb {
+  transform: translateX(22px);
+  background: #ffffff;
+}
+
+/* Profile Hub Grouped List (Screenshot 6) */
+.profile-hero-card {
+  background: var(--surface-soft);
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.avatar-camera-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.avatar-camera-btn {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--primary);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.care-menu-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.care-menu-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  text-decoration: none;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.care-menu-row:last-child {
+  border-bottom: none;
+}
+
+.care-menu-row:hover {
+  background: var(--surface-muted);
+  text-decoration: none;
+}
+
+.care-menu-left {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.care-menu-title {
+  font-weight: 700;
+  font-size: 0.97rem;
+  color: var(--text);
+}
+
+.care-menu-sub {
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+
+/* Conversation List Card Style (Screenshot 2) */
+.chat-contact-item {
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  padding: 0.85rem 0.95rem;
+}
+
+.chat-contact-item.has-unread {
+  background: var(--surface-soft);
+  border-color: #dbeafe;
+}
+
+.chat-unread-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 800;
 }
 
 @media (max-width: 860px) {

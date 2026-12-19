@@ -1,20 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
   Check,
   CheckCircle2,
+  ChevronRight,
   Copy,
-  ExternalLink,
-  History,
   KeyRound,
-  Link2,
+  Link2Off,
   MessageSquare,
+  QrCode,
+  RefreshCw,
   Share2,
-  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
-  Users,
   XCircle,
 } from 'lucide-react';
 import { AlertBanner } from '../../components/common/AlertBanner';
@@ -25,7 +25,6 @@ import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import {
   approveConnectionRequest,
-  fetchLatestAuthorizedActivity,
   leaveConnectionAsGrantee,
   requestConnectionWithInviteCode,
   revokeOrDeclineConnection,
@@ -44,19 +43,17 @@ import {
 } from '../../utils/validation';
 
 const EXPIRY_OPTIONS = [
-  { value: 1, label: '1 hour' },
   { value: 24, label: '24 hours' },
-  { value: 48, label: '48 hours (Recommended)' },
+  { value: 48, label: '48 hours' },
   { value: 168, label: '7 days' },
   { value: 720, label: '30 days' },
 ];
 
 const USAGE_LIMIT_OPTIONS = [
-  { value: 1, label: 'Single use (1 person)' },
-  { value: 3, label: 'Up to 3 uses' },
-  { value: 5, label: 'Up to 5 uses' },
-  { value: 10, label: 'Up to 10 uses' },
-  { value: 0, label: 'Unlimited until expiry' },
+  { value: 1, label: '1 person' },
+  { value: 3, label: 'Up to 3' },
+  { value: 5, label: 'Up to 5' },
+  { value: 0, label: 'Unlimited' },
 ];
 
 function getInitials(name = 'U') {
@@ -66,6 +63,22 @@ function getInitials(name = 'U') {
     .join('')
     .slice(0, 2)
     .toUpperCase();
+}
+
+function PillSwitch({ checked, disabled, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`toggle-switch ${checked ? 'on' : ''}`}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="toggle-thumb" />
+    </button>
+  );
 }
 
 export function ConnectionsPage() {
@@ -81,22 +94,25 @@ export function ConnectionsPage() {
     error: connectionsError,
   } = useConnections();
 
-  const [activeTab, setActiveTab] = useState('connected'); // connected | requests | permissions | history
   const [invites, setInvites] = useState([]);
+  const [showInviteOptions, setShowInviteOptions] = useState(false);
   const [inviteExpiryHours, setInviteExpiryHours] = useState(48);
-  const [inviteMaxUses, setInviteMaxUses] = useState(1);
+  const [inviteMaxUses, setInviteMaxUses] = useState(3);
   const [generatingInvite, setGeneratingInvite] = useState(false);
   const [copiedCode, setCopiedCode] = useState('');
 
+  const [enterCodeOpen, setEnterCodeOpen] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [relationshipInput, setRelationshipInput] = useState('');
   const [requesting, setRequesting] = useState(false);
 
-  const [latestActivityByOwner, setLatestActivityByOwner] = useState({});
   const [draftPermissions, setDraftPermissions] = useState({});
+  const [expandedPendingId, setExpandedPendingId] = useState(null);
+  const [fullPermsModalConn, setFullPermsModalConn] = useState(null);
+  const [showPastHistory, setShowPastHistory] = useState(false);
+
   const [busyAccessId, setBusyAccessId] = useState('');
   const [confirmTarget, setConfirmTarget] = useState(null);
-
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -107,37 +123,56 @@ export function ConnectionsPage() {
       .catch(() => {});
   }, [firebaseUser?.uid]);
 
-  // Load latest authorized activity for each active outgoing connection (when permitted)
-  useEffect(() => {
-    let mounted = true;
-    const eligible = activeOutgoing.filter((conn) => {
-      const p = sanitizePermissions(conn.permissions);
-      return p.viewReminderHistory || p.viewReminderStatuses;
-    });
-    if (eligible.length === 0) {
-      setLatestActivityByOwner({});
-      return undefined;
+  const activeInvite = useMemo(
+    () => invites.find((i) => i.computedStatus === 'active' || i.active) || null,
+    [invites]
+  );
+
+  // Merge active incoming & outgoing connections by unique person (no duplicate cards!)
+  const connectedPeople = useMemo(() => {
+    const map = {};
+    for (const conn of activeIncoming) {
+      const uid = conn.granteeId || conn.familyMemberId;
+      if (!uid) continue;
+      map[uid] = {
+        uid,
+        name: conn.granteeName || 'Family Member',
+        email: conn.granteeEmail || '',
+        photo: conn.granteePhoto || '',
+        tag: conn.granteeTag || 'family_member',
+        relationship: conn.relationship || 'Family Member',
+        incomingConn: conn,
+        outgoingConn: null,
+      };
     }
-
-    Promise.all(
-      eligible.map(async (conn) => {
-        const ownerId = conn.ownerId || conn.patientId;
-        const latest = await fetchLatestAuthorizedActivity(ownerId);
-        return [ownerId, latest];
-      })
-    ).then((pairs) => {
-      if (!mounted) return;
-      const map = {};
-      for (const [ownerId, evt] of pairs) {
-        if (evt) map[ownerId] = evt;
+    for (const conn of activeOutgoing) {
+      const uid = conn.ownerId || conn.patientId;
+      if (!uid) continue;
+      if (!map[uid]) {
+        map[uid] = {
+          uid,
+          name: conn.ownerName || 'Family Member',
+          email: conn.ownerEmail || '',
+          photo: conn.ownerPhoto || '',
+          tag: conn.ownerTag || 'patient',
+          relationship: conn.relationship || 'Family Member',
+          incomingConn: null,
+          outgoingConn: conn,
+        };
+      } else {
+        map[uid].outgoingConn = conn;
       }
-      setLatestActivityByOwner(map);
-    });
+    }
+    return Object.values(map);
+  }, [activeIncoming, activeOutgoing]);
 
-    return () => {
-      mounted = false;
-    };
-  }, [activeOutgoing]);
+  const pastAll = useMemo(
+    () => [
+      ...pastIncoming.map((c) => ({ ...c, _direction: 'incoming' })),
+      ...pastOutgoing.map((c) => ({ ...c, _direction: 'outgoing' })),
+    ],
+    [pastIncoming, pastOutgoing]
+  );
 
   const handleGenerateInvite = async () => {
     setErrorMessage('');
@@ -156,11 +191,7 @@ export function ConnectionsPage() {
         }
       );
       setInvites((prev) => [{ ...created, computedStatus: 'active' }, ...prev]);
-      setStatusMessage(
-        `Invitation code ${created.inviteCode} created (${
-          created.maxUses === 0 ? 'unlimited uses' : `max ${created.maxUses} use${created.maxUses === 1 ? '' : 's'}`
-        }, valid for ${created.expiresInHours}h).`
-      );
+      setStatusMessage(`New invitation code ${created.inviteCode} ready to share.`);
     } catch (err) {
       setErrorMessage(err.message || 'Could not generate invite code.');
     } finally {
@@ -177,7 +208,7 @@ export function ConnectionsPage() {
           i.inviteCode === code ? { ...i, active: false, computedStatus: 'revoked' } : i
         )
       );
-      setStatusMessage(`Invite code ${code} has been disabled.`);
+      setStatusMessage(`Invite code ${code} disabled.`);
     } catch (err) {
       setErrorMessage(err.message || 'Could not disable invite code.');
     }
@@ -194,17 +225,16 @@ export function ConnectionsPage() {
   };
 
   const handleShareCode = async (code) => {
-    const shareText = `Connect with ${userProfile?.fullName || 'me'} on Medi Alarm using invitation code: ${code}`;
+    const text = `Connect with ${userProfile?.fullName || 'me'} on Medi Alarm using code: ${code}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Medi Alarm Invite Code', text: shareText });
+        await navigator.share({ title: 'Medi Alarm Invite Code', text });
         return;
       } catch {
-        // User cancelled or share unsupported; fall back to clipboard copy
+        // Fallback to copy
       }
     }
     await handleCopyCode(code);
-    setStatusMessage(`Invite message copied — share code ${code} with your trusted contact.`);
   };
 
   const handleRequestConnection = async (e) => {
@@ -217,10 +247,11 @@ export function ConnectionsPage() {
         inviteCode: inviteCodeInput,
         requesterUid: firebaseUser.uid,
         requesterProfile: userProfile,
-        relationship: relationshipInput || 'Care Connection',
+        relationship: relationshipInput || 'Family Member',
       });
       setInviteCodeInput('');
       setRelationshipInput('');
+      setEnterCodeOpen(false);
       setStatusMessage(res.message);
     } catch (err) {
       setErrorMessage(err.message || 'Unable to send connection request.');
@@ -238,51 +269,32 @@ export function ConnectionsPage() {
     setStatusMessage('');
     setBusyAccessId(id);
     try {
-      const chosen = getDraftForRequest(id);
-      await approveConnectionRequest(id, firebaseUser.uid, chosen, {
+      await approveConnectionRequest(id, firebaseUser.uid, getDraftForRequest(id), {
         ...conn,
         ownerName: userProfile?.fullName || conn.ownerName,
       });
-      setStatusMessage(
-        `Accepted ${conn.granteeName || 'user'}. You can adjust or revoke their permissions anytime.`
-      );
+      setStatusMessage(`Connected with ${conn.granteeName || 'family member'}.`);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to accept connection request.');
+      setErrorMessage(err.message || 'Failed to accept request.');
     } finally {
       setBusyAccessId('');
     }
   };
 
-  const handleDeclineRequest = async (conn) => {
-    const id = conn.id || conn.accessId;
-    setErrorMessage('');
-    setStatusMessage('');
-    setBusyAccessId(id);
-    try {
-      await revokeOrDeclineConnection(id, 'declined', {
-        ...conn,
-        ownerName: userProfile?.fullName || conn.ownerName,
-      });
-      setStatusMessage(`Rejected connection request from ${conn.granteeName || 'user'}.`);
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to reject request.');
-    } finally {
-      setBusyAccessId('');
-    }
-  };
-
-  const handleUpdateLivePermissions = async (conn, nextPermissions) => {
+  const handleUpdateLivePermissions = async (conn, nextPerms) => {
     const id = conn.id || conn.accessId;
     setErrorMessage('');
     setBusyAccessId(id);
     try {
-      await updateConnectionPermissions(id, nextPermissions, {
+      await updateConnectionPermissions(id, nextPerms, {
         ...conn,
         ownerName: userProfile?.fullName || conn.ownerName,
       });
-      setStatusMessage(`Updated permissions for ${conn.granteeName || 'connected user'}.`);
+      if (fullPermsModalConn && (fullPermsModalConn.id || fullPermsModalConn.accessId) === id) {
+        setFullPermsModalConn((prev) => (prev ? { ...prev, permissions: nextPerms } : null));
+      }
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to save permission change.');
+      setErrorMessage(err.message || 'Could not update permission.');
     } finally {
       setBusyAccessId('');
     }
@@ -290,53 +302,58 @@ export function ConnectionsPage() {
 
   const handleConfirmAction = async () => {
     if (!confirmTarget) return;
-    const { conn, mode } = confirmTarget;
-    const id = conn.id || conn.accessId;
     setErrorMessage('');
     setStatusMessage('');
-    setBusyAccessId(id);
+    const { mode, person, conn } = confirmTarget;
+    setBusyAccessId(person?.uid || conn?.id || 'busy');
     try {
-      if (mode === 'owner_revoke') {
-        await revokeOrDeclineConnection(id, 'revoked', {
-          ...conn,
-          ownerName: userProfile?.fullName || conn.ownerName,
-        });
-        setStatusMessage(`Revoked all access for ${conn.granteeName || 'user'} immediately.`);
-      } else if (mode === 'grantee_cancel') {
-        await leaveConnectionAsGrantee(id, conn, 'cancelled');
-        setStatusMessage(`Cancelled your pending request to ${conn.ownerName || 'user'}.`);
-      } else {
-        await leaveConnectionAsGrantee(id, conn, 'revoked');
-        setStatusMessage(`Removed your connection with ${conn.ownerName || 'user'}.`);
+      if (mode === 'disconnect_person' && person) {
+        if (person.incomingConn) {
+          await revokeOrDeclineConnection(
+            person.incomingConn.id || person.incomingConn.accessId,
+            'revoked',
+            person.incomingConn
+          );
+        }
+        if (person.outgoingConn) {
+          await leaveConnectionAsGrantee(
+            person.outgoingConn.id || person.outgoingConn.accessId,
+            person.outgoingConn,
+            'revoked'
+          );
+        }
+        setStatusMessage(`Disconnected from ${person.name}.`);
+      } else if (mode === 'owner_decline' && conn) {
+        await revokeOrDeclineConnection(conn.id || conn.accessId, 'declined', conn);
+        setStatusMessage('Connection request declined.');
+      } else if (mode === 'grantee_cancel' && conn) {
+        await leaveConnectionAsGrantee(conn.id || conn.accessId, conn, 'cancelled');
+        setStatusMessage('Pending request cancelled.');
       }
       setConfirmTarget(null);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to update connection.');
+      setErrorMessage(err.message || 'Action failed.');
     } finally {
       setBusyAccessId('');
     }
   };
 
-  const activeInvites = invites.filter((i) => i.computedStatus === 'active');
-  const inactiveInvites = invites.filter((i) => i.computedStatus !== 'active');
-  const pastAll = [
-    ...pastIncoming.map((c) => ({ ...c, direction: 'Incoming' })),
-    ...pastOutgoing.map((c) => ({ ...c, direction: 'Sent' })),
-  ];
-
   return (
-    <div className="container">
-      <div className="page-header">
+    <div className="container" style={{ maxWidth: '880px' }}>
+      {/* Clean Page Header */}
+      <div className="home-greeting">
         <div>
-          <h1 className="page-title">Family Connections &amp; Permissions</h1>
-          <p className="page-subtitle">
-            Connect with multiple family members, caregivers, or pharmacists via secure invitation
-            codes. Every user controls exact access permissions independently of profile tags.
-          </p>
+          <h1>Family</h1>
         </div>
-        <Link to="/dashboard" className="btn btn-secondary">
-          Back to Dashboard
-        </Link>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ color: 'var(--primary)', fontWeight: 700 }}
+          onClick={() => setEnterCodeOpen(true)}
+        >
+          <UserPlus size={18} />
+          <span>Add Family</span>
+        </button>
       </div>
 
       {(errorMessage || connectionsError) && (
@@ -350,720 +367,550 @@ export function ConnectionsPage() {
         </div>
       )}
 
-      {/* Pending Approval Callout */}
-      {pendingIncoming.length > 0 && activeTab !== 'requests' && (
-        <div className="mb-2">
-          <AlertBanner type="warning">
-            <div className="flex-between" style={{ width: '100%' }}>
-              <span>
-                You have <strong>{pendingIncoming.length}</strong> incoming connection request
-                {pendingIncoming.length > 1 ? 's' : ''} awaiting your approval.
-              </span>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setActiveTab('requests')}
-              >
-                Review Requests
-              </button>
-            </div>
-          </AlertBanner>
-        </div>
-      )}
-
-      {/* Section Tabs */}
-      <div className="mb-2">
-        <div className="reminder-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'connected'}
-            className={`reminder-tab-btn ${activeTab === 'connected' ? 'active' : ''}`}
-            onClick={() => setActiveTab('connected')}
-          >
-            <Users size={16} />
-            <span>Connected Users ({activeOutgoing.length})</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'requests'}
-            className={`reminder-tab-btn ${activeTab === 'requests' ? 'active' : ''}`}
-            onClick={() => setActiveTab('requests')}
-          >
-            <KeyRound size={16} />
-            <span>
-              Invites &amp; Requests ({pendingIncoming.length + pendingOutgoing.length})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'permissions'}
-            className={`reminder-tab-btn ${activeTab === 'permissions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('permissions')}
-          >
-            <ShieldCheck size={16} />
-            <span>Permission Management ({activeIncoming.length})</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'history'}
-            className={`reminder-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-            onClick={() => setActiveTab('history')}
-          >
-            <History size={16} />
-            <span>Past &amp; Revoked ({pastAll.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* TAB 1: CONNECTED USERS DASHBOARD */}
-      {activeTab === 'connected' && (
-        <div className="form-stack">
-          <div className="card">
-            <div className="card-top">
-              <div>
-                <h2 className="card-title">Connected Users Dashboard ({activeOutgoing.length})</h2>
-                <p className="card-subtitle">
-                  Select any connected user to view their authorized medicines, reminders, history,
-                  and adherence statistics in real time.
-                </p>
+      {/* 1. Unique Invitation Code Hero Card (Inspired by Screenshot 5) */}
+      <section className="invite-hero-card mb-2" aria-label="Invitation code">
+        <div className="flex-between" style={{ gap: '0.75rem' }}>
+          <div className="flex-row" style={{ gap: '0.85rem' }}>
+            <QrCode size={32} color="var(--primary)" />
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)' }}>
+                Your Unique Invitation Code
               </div>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setActiveTab('requests')}
-              >
-                <UserPlus size={15} />
-                <span>Add Connection</span>
-              </button>
+              {activeInvite ? (
+                <div className="invite-code-big">{activeInvite.inviteCode}</div>
+              ) : (
+                <div className="text-muted text-sm">No active code yet</div>
+              )}
             </div>
+          </div>
 
-            {connectionsLoading ? (
-              <div className="text-muted text-sm">Loading connected users...</div>
-            ) : activeOutgoing.length === 0 ? (
-              <div className="empty-state">
-                <h3 style={{ margin: '0 0 0.35rem' }}>No connected users yet</h3>
-                <p className="text-muted text-sm" style={{ margin: '0 0 0.9rem' }}>
-                  Enter another user&apos;s invitation code to request a connection, or share your
-                  own code so family members can connect with you.
-                </p>
+          <div className="flex-row" style={{ gap: '0.35rem' }}>
+            {activeInvite ? (
+              <>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setActiveTab('requests')}
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: 'var(--primary)' }}
+                  onClick={() => handleCopyCode(activeInvite.inviteCode)}
+                  aria-label="Copy invite code"
                 >
-                  <KeyRound size={15} />
-                  <span>Go to Invites &amp; Requests</span>
+                  {copiedCode === activeInvite.inviteCode ? <Check size={18} /> : <Copy size={18} />}
                 </button>
-              </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: 'var(--primary)' }}
+                  onClick={() => handleShareCode(activeInvite.inviteCode)}
+                  aria-label="Share invite code"
+                >
+                  <Share2 size={17} />
+                </button>
+              </>
             ) : (
-              <div className="dashboard-grid">
-                {activeOutgoing.map((conn) => {
-                  const ownerId = conn.ownerId || conn.patientId;
-                  const latestEvent = latestActivityByOwner[ownerId];
-                  const perms = sanitizePermissions(conn.permissions);
-                  const canSeeHistory = perms.viewReminderHistory || perms.viewAdherenceStats;
-
-                  return (
-                    <article key={conn.id || conn.accessId} className="section-subcard form-stack">
-                      <div className="flex-between" style={{ alignItems: 'flex-start' }}>
-                        <div className="flex-row" style={{ gap: '0.75rem' }}>
-                          {conn.ownerPhoto ? (
-                            <img
-                              src={conn.ownerPhoto}
-                              alt={conn.ownerName}
-                              className="avatar avatar-sm"
-                            />
-                          ) : (
-                            <span className="avatar avatar-sm" aria-hidden="true">
-                              {getInitials(conn.ownerName)}
-                            </span>
-                          )}
-                          <div>
-                            <strong>{conn.ownerName || 'Connected User'}</strong>
-                            <div className="flex-row mt-1" style={{ gap: '0.35rem' }}>
-                              <span className="badge badge-info">
-                                {getProfileTagLabel(conn.ownerTag)}
-                              </span>
-                              {conn.relationship && (
-                                <span className="badge badge-neutral">{conn.relationship}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <StatusBadge status="active" />
-                      </div>
-
-                      {latestEvent && (
-                        <div className="text-sm text-muted flex-row" style={{ gap: '0.4rem' }}>
-                          <Activity size={14} color="var(--primary)" />
-                          <span>
-                            Latest activity: <strong>{latestEvent.eventType}</strong> ·{' '}
-                            {formatDateValue(latestEvent.timestamp, true)}
-                          </span>
-                        </div>
-                      )}
-
-                      <PermissionMatrix permissions={perms} showDenied={false} />
-
-                      <div className="card-footer" style={{ paddingTop: '0.65rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline btn-sm"
-                          onClick={() => setConfirmTarget({ conn, mode: 'grantee_leave' })}
-                        >
-                          Remove
-                        </button>
-                        {canSeeHistory && (
-                          <Link
-                            to={`/history?ownerId=${ownerId}`}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            <History size={14} />
-                            <span>History</span>
-                          </Link>
-                        )}
-                        {perms.sendMessages && (
-                          <Link
-                            to={`/messages?user=${ownerId}`}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            <MessageSquare size={14} />
-                            <span>Message</span>
-                          </Link>
-                        )}
-                        <Link to={`/connected/${ownerId}`} className="btn btn-primary btn-sm">
-                          <ExternalLink size={15} />
-                          <span>Open Workspace</span>
-                        </Link>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleGenerateInvite}
+                disabled={generatingInvite}
+              >
+                {generatingInvite ? 'Creating...' : 'Generate'}
+              </button>
             )}
           </div>
         </div>
-      )}
 
-      {/* TAB 2: INVITATION CODES + INCOMING & SENT REQUESTS */}
-      {activeTab === 'requests' && (
-        <div className="form-stack">
-          <div className="dashboard-grid">
-            {/* Generate & Share Invite Code */}
-            <div className="card">
-              <div className="card-top">
-                <div>
-                  <h2 className="card-title">Generate Secure Invitation Code</h2>
-                  <p className="card-subtitle">
-                    Configure expiration and usage limits. Nothing is shared until you explicitly
-                    accept the request and pick permissions.
-                  </p>
-                </div>
-                <KeyRound size={22} color="#0f766e" />
-              </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: '100%', borderRadius: '14px', padding: '0.78rem 1rem' }}
+          onClick={() => setEnterCodeOpen(true)}
+        >
+          <KeyRound size={17} />
+          <span>Enter Relative&apos;s Invitation Code</span>
+        </button>
 
-              <div className="card-body form-stack">
-                <div className="form-grid-2">
-                  <div className="form-field">
-                    <label htmlFor="invite-expiry" className="form-label">
-                      Expires After
-                    </label>
-                    <select
-                      id="invite-expiry"
-                      className="select"
-                      value={inviteExpiryHours}
-                      onChange={(e) => setInviteExpiryHours(Number(e.target.value))}
-                    >
-                      {EXPIRY_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+        <div className="flex-between" style={{ fontSize: '0.82rem' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs"
+            style={{ color: 'var(--text-muted)', padding: '0.15rem 0.25rem' }}
+            onClick={() => setShowInviteOptions((v) => !v)}
+          >
+            <SlidersHorizontal size={13} />
+            <span>{showInviteOptions ? 'Hide code options' : 'Code options & active codes'}</span>
+          </button>
 
-                  <div className="form-field">
-                    <label htmlFor="invite-max-uses" className="form-label">
-                      Usage Limit
-                    </label>
-                    <select
-                      id="invite-max-uses"
-                      className="select"
-                      value={inviteMaxUses}
-                      onChange={(e) => setInviteMaxUses(Number(e.target.value))}
-                    >
-                      {USAGE_LIMIT_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+          {activeInvite && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs"
+              style={{ color: 'var(--primary)', padding: '0.15rem 0.25rem' }}
+              onClick={handleGenerateInvite}
+              disabled={generatingInvite}
+            >
+              <RefreshCw size={13} />
+              <span>{generatingInvite ? 'Generating...' : 'New Code'}</span>
+            </button>
+          )}
+        </div>
 
-                {activeInvites.length === 0 ? (
-                  <div className="section-subcard text-sm text-muted">
-                    No active invitation codes right now.
-                  </div>
-                ) : (
-                  <div className="form-stack">
-                    {activeInvites.map((inv) => (
-                      <div key={inv.inviteCode} className="section-subcard form-stack" style={{ gap: '0.5rem' }}>
-                        <div className="flex-between">
-                          <div className="code-copy-row">
-                            <span className="code-copy-value" style={{ maxWidth: '165px' }}>
-                              {inv.inviteCode}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => handleCopyCode(inv.inviteCode)}
-                            >
-                              {copiedCode === inv.inviteCode ? (
-                                <Check size={14} />
-                              ) : (
-                                <Copy size={14} />
-                              )}
-                              <span>{copiedCode === inv.inviteCode ? 'Copied' : 'Copy'}</span>
-                            </button>
-                          </div>
-
-                          <div className="flex-row" style={{ gap: '0.35rem' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleShareCode(inv.inviteCode)}
-                              title="Share invitation code"
-                            >
-                              <Share2 size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger-outline btn-sm"
-                              onClick={() => handleDeactivateInvite(inv.inviteCode)}
-                              title="Disable code"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="text-muted text-sm">
-                          Uses: {inv.usesCount || 0} /{' '}
-                          {Number(inv.maxUses || 0) === 0 ? 'Unlimited' : inv.maxUses} · Expires:{' '}
-                          {formatDateValue(inv.expiresAt, true)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {inactiveInvites.length > 0 && (
-                  <details className="text-sm text-muted">
-                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                      Previous / Expired / Used Codes ({inactiveInvites.length})
-                    </summary>
-                    <div className="form-stack mt-1">
-                      {inactiveInvites.slice(0, 6).map((inv) => (
-                        <div key={inv.inviteCode} className="flex-between">
-                          <code>{inv.inviteCode}</code>
-                          <StatusBadge status={inv.computedStatus} />
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </div>
-
-              <div className="card-footer">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleGenerateInvite}
-                  disabled={generatingInvite}
+        {showInviteOptions && (
+          <div className="form-stack" style={{ paddingTop: '0.5rem', borderTop: '1px solid #dbeafe' }}>
+            <div className="form-grid-2">
+              <div>
+                <label className="label" htmlFor="inv-exp">Expires After</label>
+                <select
+                  id="inv-exp"
+                  className="input"
+                  value={inviteExpiryHours}
+                  onChange={(e) => setInviteExpiryHours(Number(e.target.value))}
                 >
-                  <KeyRound size={17} />
-                  <span>{generatingInvite ? 'Generating...' : 'Generate Invitation Code'}</span>
-                </button>
+                  {EXPIRY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
               </div>
-            </div>
-
-            {/* Enter Invitation Code */}
-            <div className="card">
-              <div className="card-top">
-                <div>
-                  <h2 className="card-title">Enter an Invitation Code</h2>
-                  <p className="card-subtitle">
-                    Submit another user&apos;s code to send a connection request. All permissions
-                    start denied until they approve.
-                  </p>
-                </div>
-                <UserPlus size={22} color="#0f766e" />
-              </div>
-
-              <form className="card-body form-stack" onSubmit={handleRequestConnection}>
-                <div className="form-field">
-                  <label htmlFor="connect-invite-code" className="form-label">
-                    Invitation Code *
-                  </label>
-                  <input
-                    id="connect-invite-code"
-                    type="text"
-                    className="input"
-                    value={inviteCodeInput}
-                    onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-                    placeholder="e.g., K7M9P2Q4R8"
-                    maxLength={20}
-                    required
-                  />
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="connect-relationship" className="form-label">
-                    Your Relationship / Label (Optional)
-                  </label>
-                  <input
-                    id="connect-relationship"
-                    type="text"
-                    className="input"
-                    value={relationshipInput}
-                    onChange={(e) => setRelationshipInput(e.target.value)}
-                    placeholder="e.g., Daughter, Spouse, Pharmacist, Caregiver"
-                  />
-                </div>
-
-                <div className="form-actions" style={{ marginTop: 'auto' }}>
-                  <button type="submit" className="btn btn-primary" disabled={requesting}>
-                    <Link2 size={17} />
-                    <span>{requesting ? 'Sending Request...' : 'Send Connection Request'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          {/* Incoming Pending Requests */}
-          <div className="card">
-            <div className="card-top">
               <div>
-                <h2 className="card-title">
-                  Incoming Requests Awaiting Approval ({pendingIncoming.length})
-                </h2>
-                <p className="card-subtitle">
-                  Defaults to least privilege (basic info only). Select exact permissions before
-                  accepting.
-                </p>
-              </div>
-              <StatusBadge status={pendingIncoming.length > 0 ? 'pending' : 'active'} />
-            </div>
-
-            {pendingIncoming.length === 0 ? (
-              <div className="section-subcard text-muted text-sm">
-                No pending incoming connection requests right now.
-              </div>
-            ) : (
-              <div className="form-stack">
-                {pendingIncoming.map((conn) => {
-                  const id = conn.id || conn.accessId;
-                  const isBusy = busyAccessId === id;
-                  return (
-                    <div key={id} className="section-subcard form-stack">
-                      <div className="flex-between">
-                        <div className="flex-row" style={{ gap: '0.7rem' }}>
-                          {conn.granteePhoto ? (
-                            <img
-                              src={conn.granteePhoto}
-                              alt={conn.granteeName}
-                              className="avatar avatar-sm"
-                            />
-                          ) : (
-                            <span className="avatar avatar-sm">
-                              {getInitials(conn.granteeName)}
-                            </span>
-                          )}
-                          <div>
-                            <div className="flex-row">
-                              <strong>{conn.granteeName || 'Medi Alarm User'}</strong>
-                              <span className="badge badge-info">
-                                {getProfileTagLabel(conn.granteeTag)}
-                              </span>
-                              {conn.relationship && (
-                                <span className="badge badge-neutral">{conn.relationship}</span>
-                              )}
-                            </div>
-                            <div className="text-muted text-sm">{conn.granteeEmail}</div>
-                          </div>
-                        </div>
-                        <StatusBadge status="pending" />
-                      </div>
-
-                      <PermissionMatrix
-                        permissions={getDraftForRequest(id)}
-                        editable
-                        disabled={isBusy}
-                        onChange={(nextPerms) =>
-                          setDraftPermissions((prev) => ({ ...prev, [id]: nextPerms }))
-                        }
-                      />
-
-                      <div className="form-actions">
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline btn-sm"
-                          disabled={isBusy}
-                          onClick={() => handleDeclineRequest(conn)}
-                        >
-                          <XCircle size={15} />
-                          <span>Reject</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={isBusy}
-                          onClick={() => handleApproveRequest(conn)}
-                        >
-                          <CheckCircle2 size={15} />
-                          <span>
-                            {isBusy ? 'Accepting...' : 'Accept & Grant Selected Permissions'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Sent Pending Requests */}
-          <div className="card">
-            <div className="card-top">
-              <div>
-                <h2 className="card-title">Sent Pending Requests ({pendingOutgoing.length})</h2>
-                <p className="card-subtitle">
-                  Requests you submitted that are still awaiting approval. You can cancel anytime.
-                </p>
+                <label className="label" htmlFor="inv-uses">Usage Limit</label>
+                <select
+                  id="inv-uses"
+                  className="input"
+                  value={inviteMaxUses}
+                  onChange={(e) => setInviteMaxUses(Number(e.target.value))}
+                >
+                  {USAGE_LIMIT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {pendingOutgoing.length === 0 ? (
-              <div className="section-subcard text-muted text-sm">
-                No outgoing pending requests.
-              </div>
-            ) : (
-              <div className="form-stack">
-                {pendingOutgoing.map((conn) => (
-                  <div key={conn.id || conn.accessId} className="section-subcard flex-between">
+            {invites.length > 0 && (
+              <div className="form-stack" style={{ gap: '0.4rem' }}>
+                {invites.slice(0, 5).map((inv) => (
+                  <div key={inv.inviteCode} className="flex-between text-sm" style={{ background: '#fff', padding: '0.5rem 0.75rem', borderRadius: '10px' }}>
                     <div>
-                      <div className="flex-row">
-                        <strong>{conn.ownerName || 'Medi Alarm User'}</strong>
-                        <StatusBadge status="pending" />
-                      </div>
-                      <div className="text-muted text-sm">
-                        Relationship: {conn.relationship || 'Care Connection'} · Sent:{' '}
-                        {formatDateValue(conn.requestedAt, true)}
-                      </div>
+                      <code>{inv.inviteCode}</code>{' '}
+                      <span className="text-muted">
+                        ({inv.usesCount || 0}/{inv.maxUses || '∞'} uses)
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline btn-sm"
-                      onClick={() => setConfirmTarget({ conn, mode: 'grantee_cancel' })}
-                    >
-                      Cancel Request
-                    </button>
+                    <div className="flex-row" style={{ gap: '0.35rem' }}>
+                      <StatusBadge status={inv.computedStatus || (inv.active ? 'active' : 'revoked')} />
+                      {inv.active && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => handleDeactivateInvite(inv.inviteCode)}
+                          aria-label={`Disable ${inv.inviteCode}`}
+                        >
+                          <Trash2 size={14} color="#dc2626" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </section>
 
-      {/* TAB 3: DEDICATED PERMISSION MANAGEMENT */}
-      {activeTab === 'permissions' && (
-        <div className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">
-                People With Access to My Data ({activeIncoming.length})
-              </h2>
-              <p className="card-subtitle">
-                Independently grant or revoke each permission scope in real time. Revoked
-                permissions are blocked immediately by Firestore Security Rules and backend APIs.
-              </p>
+      {/* 2. Family Monitoring Dashboard Card (Soft Mint-Teal — Screenshot 5) */}
+      <Link to="/reports?tab=connected" className="monitoring-banner-card mb-2">
+        <div className="flex-row" style={{ gap: '0.9rem' }}>
+          <span className="monitoring-icon-sq" aria-hidden="true">
+            <Activity size={24} />
+          </span>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>
+              Family Monitoring Dashboard
             </div>
-            <ShieldCheck size={22} color="#0f766e" />
+            <div className="text-muted text-sm">
+              Live monitoring {activeOutgoing.length} connected member{activeOutgoing.length === 1 ? '' : 's'}
+            </div>
           </div>
-
-          {activeIncoming.length === 0 ? (
-            <div className="section-subcard text-muted text-sm">
-              No one currently has access to your account. Your profile, medicines, reminders, and
-              history remain strictly private.
-            </div>
-          ) : (
-            <div className="form-stack">
-              {activeIncoming.map((conn) => {
-                const id = conn.id || conn.accessId;
-                const isBusy = busyAccessId === id;
-                return (
-                  <div key={id} className="section-subcard form-stack">
-                    <div className="flex-between">
-                      <div className="flex-row" style={{ gap: '0.7rem' }}>
-                        {conn.granteePhoto ? (
-                          <img
-                            src={conn.granteePhoto}
-                            alt={conn.granteeName}
-                            className="avatar avatar-sm"
-                          />
-                        ) : (
-                          <span className="avatar avatar-sm">{getInitials(conn.granteeName)}</span>
-                        )}
-                        <div>
-                          <div className="flex-row">
-                            <strong>{conn.granteeName || 'Connected User'}</strong>
-                            <span className="badge badge-info">
-                              {getProfileTagLabel(conn.granteeTag)}
-                            </span>
-                            {conn.relationship && (
-                              <span className="badge badge-neutral">{conn.relationship}</span>
-                            )}
-                          </div>
-                          <div className="text-muted text-sm">{conn.granteeEmail}</div>
-                        </div>
-                      </div>
-                      <div className="flex-row">
-                        {sanitizePermissions(conn.permissions).sendMessages && (
-                          <Link
-                            to={`/messages?user=${conn.granteeId || conn.familyMemberId}`}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            <MessageSquare size={14} />
-                            <span>Message</span>
-                          </Link>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline btn-sm"
-                          disabled={isBusy}
-                          onClick={() => setConfirmTarget({ conn, mode: 'owner_revoke' })}
-                        >
-                          <XCircle size={15} />
-                          <span>Revoke Access</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <PermissionMatrix
-                      permissions={sanitizePermissions(conn.permissions)}
-                      editable
-                      disabled={isBusy}
-                      onChange={(nextPerms) => handleUpdateLivePermissions(conn, nextPerms)}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
-      )}
+        <ChevronRight size={20} color="var(--text-muted)" />
+      </Link>
 
-      {/* TAB 4: PAST / REJECTED / CANCELLED / EXPIRED / REVOKED */}
-      {activeTab === 'history' && (
-        <div className="card">
-          <div className="card-top">
-            <div>
-              <h2 className="card-title">Past &amp; Revoked Connections ({pastAll.length})</h2>
-              <p className="card-subtitle">
-                Complete visibility into rejected, cancelled, expired, and revoked connection
-                records.
-              </p>
-            </div>
-            <History size={22} color="#0f766e" />
-          </div>
-
-          {pastAll.length === 0 ? (
-            <div className="section-subcard text-muted text-sm">
-              No rejected, cancelled, expired, or revoked connections on record.
-            </div>
-          ) : (
-            <div className="form-stack">
-              {pastAll.map((conn) => (
-                <div key={`${conn.direction}_${conn.id || conn.accessId}`} className="section-subcard flex-between">
+      {/* 3. Pending Requests (Only rendered when requests exist) */}
+      {(pendingIncoming.length > 0 || pendingOutgoing.length > 0) && (
+        <section className="form-stack mb-2">
+          {pendingIncoming.map((conn) => {
+            const id = conn.id || conn.accessId;
+            const isBusy = busyAccessId === id;
+            const expanded = expandedPendingId === id;
+            return (
+              <div key={id} className="family-card" style={{ borderColor: '#fde68a', background: '#fffbeb' }}>
+                <div className="flex-between">
                   <div>
-                    <div className="flex-row">
-                      <strong>
-                        {conn.direction === 'Incoming'
-                          ? conn.granteeName || 'User'
-                          : conn.ownerName || 'User'}
-                      </strong>
-                      <span className="badge badge-neutral">{conn.direction}</span>
-                      <StatusBadge status={conn.accessStatus} />
+                    <strong>{conn.granteeName || 'New Request'}</strong> wants to connect
+                    <div className="text-muted text-sm">
+                      {conn.relationship || 'Family Member'} · {getProfileTagLabel(conn.granteeTag)}
                     </div>
-                    <div className="text-muted text-sm mt-1">
-                      {conn.relationship || 'Care Connection'} · Updated:{' '}
-                      {formatDateValue(conn.updatedAt || conn.revokedAt, true)}
-                    </div>
+                  </div>
+                  <StatusBadge status="pending" />
+                </div>
+
+                {expanded && (
+                  <PermissionMatrix
+                    permissions={getDraftForRequest(id)}
+                    editable
+                    disabled={isBusy}
+                    onChange={(next) => setDraftPermissions((prev) => ({ ...prev, [id]: next }))}
+                  />
+                )}
+
+                <div className="flex-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isBusy}
+                    onClick={() => handleApproveRequest(conn)}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>{isBusy ? 'Accepting...' : 'Accept'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setExpandedPendingId(expanded ? null : id)}
+                  >
+                    {expanded ? 'Hide Permissions' : 'Choose Permissions'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    disabled={isBusy}
+                    onClick={() => setConfirmTarget({ conn, mode: 'owner_decline' })}
+                  >
+                    <XCircle size={15} />
+                    <span>Decline</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {pendingOutgoing.map((conn) => (
+            <div key={conn.id || conn.accessId} className="family-card">
+              <div className="flex-between">
+                <div>
+                  <strong>{conn.ownerName || 'Medi Alarm User'}</strong>
+                  <div className="text-muted text-sm">
+                    Request sent · Waiting for approval
                   </div>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  className="btn btn-danger-outline btn-sm"
+                  onClick={() => setConfirmTarget({ conn, mode: 'grantee_cancel' })}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* 4. Connected Family Cards (Inspired by Screenshot 1) */}
+      <section aria-label="Connected family">
+        <h2 style={{ margin: '0.25rem 0 0.85rem', fontSize: '1.2rem', fontWeight: 800 }}>
+          Connected Family ({connectedPeople.length})
+        </h2>
+
+        {connectionsLoading ? (
+          <div className="card text-muted text-sm">Loading connected family...</div>
+        ) : connectedPeople.length === 0 ? (
+          <div className="empty-state">
+            <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>No connected family yet</div>
+            <p className="text-muted text-sm" style={{ margin: 0 }}>
+              Share your invitation code above or tap <strong>Enter Relative&apos;s Invitation Code</strong> to connect.
+            </p>
+          </div>
+        ) : (
+          <div className="form-stack">
+            {connectedPeople.map((person) => {
+              const firstName = person.name.trim().split(/\s+/)[0];
+              const inConn = person.incomingConn;
+              const inPerms = inConn ? sanitizePermissions(inConn.permissions) : null;
+              const outPerms = person.outgoingConn
+                ? sanitizePermissions(person.outgoingConn.permissions)
+                : null;
+              const canMessage = Boolean(inPerms?.sendMessages || outPerms?.sendMessages);
+              const isBusy = busyAccessId === (inConn?.id || inConn?.accessId || person.uid);
+
+              return (
+                <article key={person.uid} className="family-card">
+                  {/* Top Identity Row */}
+                  <div className="flex-between" style={{ alignItems: 'flex-start' }}>
+                    <div className="flex-row" style={{ gap: '0.85rem' }}>
+                      <div className="chat-avatar-wrap">
+                        {person.photo ? (
+                          <img src={person.photo} alt={person.name} className="avatar avatar-sm" />
+                        ) : (
+                          <span className="avatar avatar-sm avatar-teal" aria-hidden="true">
+                            {getInitials(person.name)}
+                          </span>
+                        )}
+                        <span className="presence-dot online" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{person.name}</div>
+                        <div className="text-muted text-sm">
+                          {person.relationship} · {getProfileTagLabel(person.tag)}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="badge badge-success">Connected</span>
+                  </div>
+
+                  {/* Two Clean Side-by-Side Buttons (Message + Disconnect) */}
+                  <div className="family-action-row">
+                    <Link
+                      to={`/messages?user=${person.uid}`}
+                      className="btn-outline-blue"
+                      title={canMessage ? `Message ${firstName}` : 'Open chat'}
+                    >
+                      <MessageSquare size={16} />
+                      <span>Message</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      className="btn-outline-red"
+                      disabled={isBusy}
+                      onClick={() => setConfirmTarget({ person, mode: 'disconnect_person' })}
+                    >
+                      <Link2Off size={16} />
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+
+                  {/* Clean Toggle Switches for Permissions You Grant */}
+                  {inConn && inPerms && (
+                    <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+                      <div
+                        className="flex-between"
+                        style={{ marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}
+                      >
+                        <span>Permissions you grant to {firstName}</span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          style={{ color: 'var(--primary)', fontWeight: 700 }}
+                          onClick={() => setFullPermsModalConn(inConn)}
+                        >
+                          All 17 ›
+                        </button>
+                      </div>
+
+                      <div className="perm-switch-row">
+                        <span>Can create &amp; edit my reminders &amp; medicines</span>
+                        <PillSwitch
+                          checked={inPerms.editMedicines}
+                          disabled={isBusy}
+                          label={`Allow ${firstName} to edit medicines`}
+                          onChange={(on) =>
+                            handleUpdateLivePermissions(inConn, {
+                              ...inPerms,
+                              editMedicines: on,
+                              viewMedicines: on ? true : inPerms.viewMedicines,
+                              viewMedicineSchedules: on ? true : inPerms.viewMedicineSchedules,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="perm-switch-row">
+                        <span>Receive my care &amp; missed-reminder alerts</span>
+                        <PillSwitch
+                          checked={inPerms.receiveCareUpdates}
+                          disabled={isBusy}
+                          label={`Allow ${firstName} to receive alerts`}
+                          onChange={(on) =>
+                            handleUpdateLivePermissions(inConn, {
+                              ...inPerms,
+                              receiveCareUpdates: on,
+                              viewReminderStatuses: on ? true : inPerms.viewReminderStatuses,
+                              viewRefillInfo: on ? true : inPerms.viewRefillInfo,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="perm-switch-row">
+                        <span>Can message with me privately</span>
+                        <PillSwitch
+                          checked={inPerms.sendMessages}
+                          disabled={isBusy}
+                          label={`Allow ${firstName} to send messages`}
+                          onChange={(on) =>
+                            handleUpdateLivePermissions(inConn, {
+                              ...inPerms,
+                              sendMessages: on,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {person.outgoingConn && (
+                    <div
+                      className="flex-between"
+                      style={{
+                        paddingTop: '0.6rem',
+                        borderTop: '1px solid var(--border-subtle)',
+                        fontSize: '0.86rem',
+                      }}
+                    >
+                      <span className="text-muted">Shared care access granted to you</span>
+                      <Link to={`/connected/${person.uid}`} style={{ fontWeight: 700 }}>
+                        Open Care Workspace ›
+                      </Link>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Subtle Past & Revoked Collapsible Section */}
+      {pastAll.length > 0 && (
+        <div className="mt-2" style={{ textAlign: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm text-muted"
+            onClick={() => setShowPastHistory((v) => !v)}
+          >
+            {showPastHistory ? 'Hide' : 'Show'} Past &amp; Revoked Connections ({pastAll.length})
+          </button>
+
+          {showPastHistory && (
+            <div className="card mt-1" style={{ textAlign: 'left' }}>
+              <div className="form-stack">
+                {pastAll.map((c) => (
+                  <div key={`${c._direction}-${c.id || c.accessId}`} className="flex-between text-sm">
+                    <div>
+                      <strong>
+                        {c._direction === 'incoming' ? c.granteeName : c.ownerName}
+                      </strong>{' '}
+                      <span className="text-muted">· {formatDateValue(c.updatedAt, true)}</span>
+                    </div>
+                    <StatusBadge status={c.accessStatus} />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Confirmation Modal */}
+      {/* Modal: Enter Invitation Code */}
+      <Modal
+        open={enterCodeOpen}
+        title="Connect with Invitation Code"
+        onClose={() => !requesting && setEnterCodeOpen(false)}
+      >
+        <form className="form-stack" onSubmit={handleRequestConnection}>
+          <div>
+            <label className="label" htmlFor="modal-invite-code">
+              Invitation Code *
+            </label>
+            <input
+              id="modal-invite-code"
+              type="text"
+              className="input"
+              placeholder="e.g., ASDF-6348"
+              value={inviteCodeInput}
+              onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+              required
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="modal-relationship">
+              Relationship Label (Optional)
+            </label>
+            <input
+              id="modal-relationship"
+              type="text"
+              className="input"
+              placeholder="e.g., Son, Daughter, Caregiver, Pharmacist"
+              value={relationshipInput}
+              onChange={(e) => setRelationshipInput(e.target.value)}
+            />
+          </div>
+
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setEnterCodeOpen(false)}
+              disabled={requesting}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={requesting}>
+              {requesting ? 'Sending...' : 'Send Connection Request'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal: Full 17-Scope Permission Matrix */}
+      <Modal
+        open={Boolean(fullPermsModalConn)}
+        title={`All Permissions for ${fullPermsModalConn?.granteeName || 'Family Member'}`}
+        onClose={() => setFullPermsModalConn(null)}
+      >
+        {fullPermsModalConn && (
+          <PermissionMatrix
+            permissions={sanitizePermissions(fullPermsModalConn.permissions)}
+            editable
+            disabled={busyAccessId === (fullPermsModalConn.id || fullPermsModalConn.accessId)}
+            onChange={(nextPerms) => handleUpdateLivePermissions(fullPermsModalConn, nextPerms)}
+          />
+        )}
+      </Modal>
+
+      {/* Modal: Disconnect / Decline / Cancel Confirmation */}
       <Modal
         open={Boolean(confirmTarget)}
-        title={
-          confirmTarget?.mode === 'owner_revoke'
-            ? 'Revoke All Access?'
-            : confirmTarget?.mode === 'grantee_cancel'
-              ? 'Cancel Pending Request?'
-              : 'Remove Connection?'
-        }
-        onClose={() => !busyAccessId && setConfirmTarget(null)}
+        title="Confirm Action"
+        onClose={() => setConfirmTarget(null)}
       >
-        {confirmTarget && (
-          <div className="form-stack">
-            <AlertBanner type="warning">
-              {confirmTarget.mode === 'owner_revoke'
-                ? `${confirmTarget.conn.granteeName || 'This user'} will immediately lose all access to your data and stop receiving future notifications.`
-                : confirmTarget.mode === 'grantee_cancel'
-                  ? `Cancel your pending connection request to ${confirmTarget.conn.ownerName || 'this user'}?`
-                  : `Remove your connection with ${confirmTarget.conn.ownerName || 'this user'}? You will no longer see their shared care data.`}
-            </AlertBanner>
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={Boolean(busyAccessId)}
-                onClick={() => setConfirmTarget(null)}
-              >
-                Keep
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={Boolean(busyAccessId)}
-                onClick={handleConfirmAction}
-              >
-                {busyAccessId
-                  ? 'Updating...'
-                  : confirmTarget.mode === 'owner_revoke'
-                    ? 'Revoke Access'
-                    : confirmTarget.mode === 'grantee_cancel'
-                      ? 'Cancel Request'
-                      : 'Remove Connection'}
-              </button>
-            </div>
+        <div className="form-stack">
+          <p style={{ margin: 0 }}>
+            {confirmTarget?.mode === 'disconnect_person'
+              ? `Disconnect from ${confirmTarget.person?.name}? All shared permissions and messaging access will be revoked immediately while preserving historical records.`
+              : confirmTarget?.mode === 'owner_decline'
+                ? 'Decline this incoming connection request?'
+                : 'Cancel your pending connection request?'}
+          </p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setConfirmTarget(null)}
+            >
+              Keep
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleConfirmAction}
+              disabled={Boolean(busyAccessId)}
+            >
+              Confirm
+            </button>
           </div>
-        )}
+        </div>
       </Modal>
     </div>
   );

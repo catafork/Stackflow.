@@ -201,30 +201,23 @@ export function MedicinesHubPage() {
     <div className="container">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Medicine &amp; Schedule Management</h1>
+          <h1 className="page-title">Medicines</h1>
           <p className="page-subtitle">
-            Manage your own medicines and schedules, or switch to a connected user&apos;s workspace
-            based on permissions they granted you.
+            Your medicines, schedules, and refills in one place.
           </p>
         </div>
 
         <div className="flex-row">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              refresh();
-              refreshSchedules();
-            }}
-            disabled={loading}
-          >
-            <RefreshCw size={16} />
-            <span>Refresh</span>
-          </button>
+          <Link to="/refills" className="btn btn-secondary btn-sm">
+            Refills
+          </Link>
+          <Link to="/reminders" className="btn btn-secondary btn-sm">
+            Reminders
+          </Link>
           {canEditCurrent && (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={() => {
                 setActionError('');
                 setActiveMedicine(null);
