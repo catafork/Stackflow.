@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSharedConversationsOverviewContext } from '../context/RealtimeDataContext';
 import {
   fetchOlderMessages,
   markConversationAsRead,
@@ -123,6 +124,7 @@ export function useMessagingContacts() {
  * when historical revoked conversations exist).
  */
 export function useConversationsOverview() {
+  const shared = useSharedConversationsOverviewContext();
   const { firebaseUser } = useAuth();
   const { authorizedContacts, lockedContacts, loading, error } = useMessagingContacts();
   const [conversationMap, setConversationMap] = useState({});
@@ -134,6 +136,7 @@ export function useConversationsOverview() {
   );
 
   useEffect(() => {
+    if (shared) return undefined;
     const uid = firebaseUser?.uid;
     if (!uid || authorizedContacts.length === 0) {
       setConversationMap({});
@@ -175,7 +178,7 @@ export function useConversationsOverview() {
       unsubs.forEach((u) => u?.());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseUser?.uid, authPeerKey]);
+  }, [shared, firebaseUser?.uid, authPeerKey]);
 
   const sortedAuthorizedContacts = useMemo(() => {
     const uid = firebaseUser?.uid;
@@ -205,15 +208,28 @@ export function useConversationsOverview() {
     [sortedAuthorizedContacts]
   );
 
-  return {
-    authorizedContacts: sortedAuthorizedContacts,
-    lockedContacts,
-    conversationMap,
-    presenceMap,
-    totalUnreadMessages,
-    loading,
-    error,
-  };
+  const localValue = useMemo(
+    () => ({
+      authorizedContacts: sortedAuthorizedContacts,
+      lockedContacts,
+      conversationMap,
+      presenceMap,
+      totalUnreadMessages,
+      loading,
+      error,
+    }),
+    [
+      sortedAuthorizedContacts,
+      lockedContacts,
+      conversationMap,
+      presenceMap,
+      totalUnreadMessages,
+      loading,
+      error,
+    ]
+  );
+
+  return shared || localValue;
 }
 
 /**
@@ -226,19 +242,28 @@ export function useUnreadMessagesBadge() {
 
 export function usePresenceHeartbeat(enabled = true) {
   const { firebaseUser } = useAuth();
+  const lastOnlineWriteRef = useRef(0);
 
   useEffect(() => {
     const uid = firebaseUser?.uid;
     if (!enabled || !uid) return undefined;
 
-    const beat = (isOnline) => {
+    // Throttle online=true writes (min 15s apart) to avoid Firestore write churn on rapid tab switches
+    const beat = (isOnline, force = false) => {
+      if (isOnline && !force) {
+        const now = Date.now();
+        if (now - lastOnlineWriteRef.current < 15000) return;
+        lastOnlineWriteRef.current = now;
+      } else if (isOnline) {
+        lastOnlineWriteRef.current = Date.now();
+      }
       updateUserPresence(uid, isOnline);
     };
 
-    beat(true);
+    beat(true, true);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
-        beat(true);
+        beat(true, true);
       }
     }, 120000);
 
@@ -246,8 +271,8 @@ export function usePresenceHeartbeat(enabled = true) {
       beat(document.visibilityState === 'visible' && navigator.onLine);
     };
     const onOnline = () => beat(true);
-    const onOffline = () => beat(false);
-    const onBeforeUnload = () => beat(false);
+    const onOffline = () => beat(false, true);
+    const onBeforeUnload = () => beat(false, true);
 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);

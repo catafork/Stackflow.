@@ -117,12 +117,32 @@ export function subscribeToReminderEvents(userId, onData, onError) {
   );
 }
 
+const syncInFlightByUser = new Map();
+
 /**
  * Idempotently generates missing reminders for today + tomorrow from active schedules,
  * transitions status changes (upcoming -> due -> missed), and removes orphaned future
  * unconfirmed reminders when a schedule or medicine is edited/paused/discontinued.
+ *
+ * Uses a per-user in-flight lock so multiple mounted views (e.g. MedicineAlarmOverlay +
+ * Dashboard/RemindersPage) never dispatch duplicate concurrent Firestore sync writes.
  */
-export async function syncUserRemindersFromSchedules({
+export async function syncUserRemindersFromSchedules(params) {
+  const userId = params?.userId;
+  if (!userId) return { created: 0, updated: 0, cancelled: 0 };
+
+  if (syncInFlightByUser.has(userId)) {
+    return syncInFlightByUser.get(userId);
+  }
+
+  const job = executeSyncUserRemindersFromSchedules(params).finally(() => {
+    syncInFlightByUser.delete(userId);
+  });
+  syncInFlightByUser.set(userId, job);
+  return job;
+}
+
+async function executeSyncUserRemindersFromSchedules({
   userId,
   medicines = [],
   schedules = [],

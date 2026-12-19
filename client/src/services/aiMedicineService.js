@@ -6,6 +6,7 @@ import {
   validateMedicineImageFile,
 } from '../utils/aiMedicalValidation';
 import { withTimeout } from '../utils/firestoreHelpers';
+import { dedupeCachedRequest } from '../utils/requestCache';
 import { apiService } from './apiService';
 
 const EXTRACTIONS_COL = 'medicineAiExtractions';
@@ -30,6 +31,7 @@ export async function extractMedicineUsingAi({
   file,
   imageHint = 'auto',
   idToken,
+  forceRetry = false,
   onProgress,
   onStage,
 }) {
@@ -40,87 +42,98 @@ export async function extractMedicineUsingAi({
   const fileError = validateMedicineImageFile(file);
   if (fileError) throw new Error(fileError);
 
-  const extractionId = generateClientId('AIX');
-  const safeName = sanitizeFileName(file.name || 'medicine.jpg');
-  const localRefPath = `local://medicineAiImages/${ownerId}/${extractionId}/${safeName}`;
-  const mimeType = String(file.type || '').toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type;
+  const dedupeKey = `ai-med:${ownerId}:${file.name || ''}:${file.size || 0}:${file.lastModified || 0}:${imageHint}`;
 
-  onStage?.('image_uploaded');
-  onProgress?.(45);
-  const fileBase64 = await fileToBase64(file);
-  onProgress?.(100);
+  return dedupeCachedRequest(
+    dedupeKey,
+    async () => {
+      const extractionId = generateClientId('AIX');
+      const safeName = sanitizeFileName(file.name || 'medicine.jpg');
+      const localRefPath = `local://medicineAiImages/${ownerId}/${extractionId}/${safeName}`;
+      const mimeType =
+        String(file.type || '').toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type;
 
-  // Create staging document in `medicineAiExtractions` (non-blocking if rules not yet published)
-  const extractionRef = doc(db, EXTRACTIONS_COL, extractionId);
-  try {
-    await withTimeout(
-      setDoc(extractionRef, {
-        extractionId,
-        ownerId,
-        uploadedBy,
-        imageStoragePath: localRefPath,
-        extractedFields: {},
-        fieldVerificationStatus: {},
-        processingStatus: 'processing',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-      8000
-    );
-  } catch {
-    // Proceed with AI extraction cleanly
-  }
+      onStage?.('image_uploaded');
+      onProgress?.(45);
+      const fileBase64 = await fileToBase64(file);
+      onProgress?.(100);
 
-  onStage?.('processing');
-  try {
-    const result = await apiService.extractMedicineFromImage(idToken, {
-      ownerId,
-      extractionId,
-      storagePath: localRefPath,
-      mimeType,
-      imageHint,
-      fileBase64,
-    });
+      // Create staging document in `medicineAiExtractions` (non-blocking if rules not yet published)
+      const extractionRef = doc(db, EXTRACTIONS_COL, extractionId);
+      try {
+        await withTimeout(
+          setDoc(extractionRef, {
+            extractionId,
+            ownerId,
+            uploadedBy,
+            imageStoragePath: localRefPath,
+            extractedFields: {},
+            fieldVerificationStatus: {},
+            processingStatus: 'processing',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          8000
+        );
+      } catch {
+        // Proceed with AI extraction cleanly
+      }
 
-    const finalStatus = result.processingStatus || 'needs_verification';
-    try {
-      await updateDoc(extractionRef, {
-        sourceType: result.sourceType || 'unknown',
-        extractedFields: result.extractedFields || {},
-        fieldVerificationStatus: result.fieldVerificationStatus || {},
-        warnings: result.warnings || [],
-        processingStatus: finalStatus,
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // Non-fatal
-    }
+      onStage?.('processing');
+      try {
+        const result = await apiService.extractMedicineFromImage(idToken, {
+          ownerId,
+          extractionId,
+          storagePath: localRefPath,
+          mimeType,
+          imageHint,
+          forceRetry,
+          fileBase64,
+        });
 
-    onStage?.(finalStatus);
-    return {
-      extractionId,
-      ownerId,
-      imageStoragePath: localRefPath,
-      ...result,
-    };
-  } catch (err) {
-    const message =
-      err.message === 'Failed to fetch'
-        ? 'Could not reach the backend AI server. Start the Express server (`npm run dev`) and retry.'
-        : err.message || 'AI medicine extraction failed. Please try a clearer photo or enter details manually.';
+        const finalStatus = result.processingStatus || 'needs_verification';
+        try {
+          await updateDoc(extractionRef, {
+            sourceType: result.sourceType || 'unknown',
+            extractedFields: result.extractedFields || {},
+            fieldVerificationStatus: result.fieldVerificationStatus || {},
+            warnings: result.warnings || [],
+            processingStatus: finalStatus,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-fatal
+        }
 
-    try {
-      await updateDoc(extractionRef, {
-        processingStatus: 'failed',
-        errorMessage: message.slice(0, 260),
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // Ignore
-    }
-    onStage?.('failed');
-    throw new Error(message);
-  }
+        onStage?.(finalStatus);
+        return {
+          extractionId,
+          ownerId,
+          imageStoragePath: localRefPath,
+          ...result,
+        };
+      } catch (err) {
+        const message =
+          err.message === 'Failed to fetch'
+            ? 'Could not reach the backend AI server. Start the Express server (`npm run dev`) and retry.'
+            : err.message ||
+              'AI medicine extraction failed. Please try a clearer photo or enter details manually.';
+
+        try {
+          await updateDoc(extractionRef, {
+            processingStatus: 'failed',
+            errorMessage: message.slice(0, 260),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Ignore
+        }
+        onStage?.('failed');
+        throw new Error(message);
+      }
+    },
+    { ttlMs: 60000, forceRefresh: forceRetry }
+  );
 }
 
 /**

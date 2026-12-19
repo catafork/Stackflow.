@@ -1,4 +1,4 @@
-export function LoadingScreen({ message = 'Checking your secure Medi Alarm session...' }) {
+export function LoadingScreen({ message = 'Checking your secure Medi Reminder session...' }) {
   return (
     <div className="page-center" role="status" aria-live="polite">
       <div className="card" style={{ maxWidth: 380, textAlign: 'center' }}>

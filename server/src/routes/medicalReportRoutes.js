@@ -32,19 +32,6 @@ async function canAccessMedicalReports(ownerId, actorUid, requireUpload = false)
     }
   }
 
-  if (!requireUpload) {
-    const reverse = await adminDb
-      .collection('patientAccess')
-      .doc(`${actorUid}_${ownerId}`)
-      .get();
-    if (reverse.exists) {
-      const r = reverse.data();
-      if (r?.accessStatus === 'active' && Boolean(r?.permissions?.viewMedicalReports)) {
-        return true;
-      }
-    }
-  }
-
   return false;
 }
 

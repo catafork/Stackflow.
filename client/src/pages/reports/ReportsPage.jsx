@@ -26,6 +26,7 @@ import { ConnectedCareOverview } from '../../components/analytics/ConnectedCareO
 import { DateRangeFilter } from '../../components/analytics/DateRangeFilter';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useInventory } from '../../hooks/useInventory';
@@ -52,6 +53,7 @@ const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function ReportsPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
@@ -288,7 +290,7 @@ export function ReportsPage() {
     <div className="container">
       <div className="home-greeting" style={{ marginBottom: '0.85rem' }}>
         <div className="flex-row" style={{ gap: '0.5rem' }}>
-          <h1>Reports</h1>
+          <h1>{t('reports.title')}</h1>
         </div>
 
         <div className="flex-row" style={{ gap: '0.45rem' }}>
@@ -296,11 +298,11 @@ export function ReportsPage() {
             <>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportCsv}>
                 <Download size={15} />
-                <span>CSV</span>
+                <span>{t('reports.exportCsv')}</span>
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportPdf}>
                 <Printer size={15} />
-                <span>PDF</span>
+                <span>{t('reports.printPdf')}</span>
               </button>
             </>
           ) : (
@@ -313,11 +315,11 @@ export function ReportsPage() {
           )}
           <Link to="/medical-reports" className="btn btn-secondary btn-sm">
             <FileText size={15} />
-            <span>Medical Reports (OCR)</span>
+            <span>{t('nav.medicalReports')}</span>
           </Link>
           <Link to="/refills" className="btn btn-primary btn-sm">
             <Package size={15} />
-            <span>Refills</span>
+            <span>{t('nav.refills')}</span>
           </Link>
         </div>
       </div>

@@ -1,8 +1,68 @@
 /**
- * Accessible Web Audio API reminder tone generator and Vibration API helper.
- * Works completely offline without external audio assets and respects browser autoplay policies.
+ * Accessible Voice Alarm & Web Audio API reminder tone helper.
+ * Supports custom WAV voice alarms served from `/voices/` (default: Nepali-Female.wav),
+ * preview playback with instant stop, gentle alarm repeat looping, Web Audio chime fallback,
+ * and Vibration API support.
  */
+
+export const DEFAULT_ALARM_VOICE_ID = 'nepali_female';
+
+export const ALARM_VOICE_OPTIONS = [
+  {
+    id: 'nepali_female',
+    fileName: 'Nepali-Female.wav',
+    url: '/voices/Nepali-Female.wav',
+    label: 'Nepali Female',
+    nativeLabel: 'नेपाली महिला',
+    languageLabel: 'Nepali',
+    nativeLanguageLabel: 'नेपाली',
+    isDefault: true,
+  },
+  {
+    id: 'nepali_male',
+    fileName: 'Nepali-Male.wav',
+    url: '/voices/Nepali-Male.wav',
+    label: 'Nepali Male',
+    nativeLabel: 'नेपाली पुरुष',
+    languageLabel: 'Nepali',
+    nativeLanguageLabel: 'नेपाली',
+    isDefault: false,
+  },
+  {
+    id: 'english_female',
+    fileName: 'English-Female.wav',
+    url: '/voices/English-Female.wav',
+    label: 'English Female',
+    nativeLabel: 'अङ्ग्रेजी महिला',
+    languageLabel: 'English',
+    nativeLanguageLabel: 'अङ्ग्रेजी',
+    isDefault: false,
+  },
+  {
+    id: 'english_male',
+    fileName: 'English-Male.wav',
+    url: '/voices/English-Male.wav',
+    label: 'English Male',
+    nativeLabel: 'अङ्ग्रेजी पुरुष',
+    languageLabel: 'English',
+    nativeLanguageLabel: 'अङ्ग्रेजी',
+    isDefault: false,
+  },
+];
+
+export const VALID_ALARM_VOICE_IDS = ALARM_VOICE_OPTIONS.map((v) => v.id);
+
+export function resolveAlarmVoice(voiceId) {
+  return (
+    ALARM_VOICE_OPTIONS.find((v) => v.id === voiceId) ||
+    ALARM_VOICE_OPTIONS.find((v) => v.id === DEFAULT_ALARM_VOICE_ID) ||
+    ALARM_VOICE_OPTIONS[0]
+  );
+}
+
 let sharedAudioContext = null;
+let activeVoiceAudio = null;
+let activeRingTimer = null;
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -29,6 +89,134 @@ const TONE_PATTERNS = {
     { freq: 554.37, start: 0.26, duration: 0.24, gain: 0.18 },
   ],
 };
+
+/**
+ * Stops any currently playing voice preview or alarm voice cleanly.
+ */
+export function stopAlarmVoice() {
+  if (activeVoiceAudio) {
+    try {
+      activeVoiceAudio.onended = null;
+      activeVoiceAudio.onerror = null;
+      activeVoiceAudio.pause();
+      activeVoiceAudio.currentTime = 0;
+    } catch {
+      // Ignore cleanup errors in headless/test environments
+    }
+    activeVoiceAudio = null;
+  }
+}
+
+/**
+ * Stops any repeating medicine voice alarm loop AND stops current playback.
+ */
+export function stopAlarmVoiceRing() {
+  if (activeRingTimer !== null) {
+    clearTimeout(activeRingTimer);
+    activeRingTimer = null;
+  }
+  stopAlarmVoice();
+}
+
+/**
+ * Plays a selected voice WAV file once (used for voice preview & single alarm announcement).
+ * Returns `{ ok: boolean, blocked?: boolean, voice }`.
+ */
+export async function playAlarmVoice(voiceId = DEFAULT_ALARM_VOICE_ID, options = {}) {
+  const voice = resolveAlarmVoice(voiceId);
+  const rawVolume = typeof options?.volume === 'number' ? options.volume : 0.9;
+  const volumeScale = Math.max(0, Math.min(1, rawVolume));
+  if (volumeScale <= 0) {
+    return { ok: false, blocked: false, voice };
+  }
+
+  stopAlarmVoice();
+
+  if (typeof window === 'undefined' || typeof window.Audio !== 'function') {
+    return { ok: false, blocked: false, voice };
+  }
+
+  try {
+    const audio = new window.Audio(voice.url);
+    audio.preload = 'auto';
+    audio.volume = volumeScale;
+    activeVoiceAudio = audio;
+
+    audio.onended = () => {
+      if (activeVoiceAudio === audio) {
+        activeVoiceAudio = null;
+      }
+      options?.onEnded?.();
+    };
+
+    audio.onerror = () => {
+      if (activeVoiceAudio === audio) {
+        activeVoiceAudio = null;
+      }
+      options?.onError?.();
+    };
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      await playPromise;
+    }
+    return { ok: true, blocked: false, voice };
+  } catch (err) {
+    if (activeVoiceAudio) {
+      activeVoiceAudio = null;
+    }
+    const isBlocked = err?.name === 'NotAllowedError';
+    options?.onError?.(err);
+    return { ok: false, blocked: isBlocked, voice };
+  }
+}
+
+/**
+ * Plays the selected voice alarm immediately and gently repeats every `pauseBetweenMs`
+ * after each playback finishes until `stopAlarmVoiceRing()` is called (when the user
+ * clicks Taken, Skipped, Snooze, Mute, or closes the alarm popup).
+ */
+export async function startAlarmVoiceRing(voiceId = DEFAULT_ALARM_VOICE_ID, options = {}) {
+  stopAlarmVoiceRing();
+  const pauseBetweenMs = Number.isFinite(options?.pauseBetweenMs)
+    ? Math.max(1500, options.pauseBetweenMs)
+    : 4500;
+  const maxRepeats = Number.isFinite(options?.maxRepeats) ? options.maxRepeats : 6;
+  let playCount = 0;
+  let stopped = false;
+
+  const scheduleNext = () => {
+    if (stopped || playCount >= maxRepeats) return;
+    activeRingTimer = setTimeout(async () => {
+      activeRingTimer = null;
+      if (stopped) return;
+      playCount += 1;
+      const res = await playAlarmVoice(voiceId, {
+        volume: options?.volume ?? 0.9,
+        onEnded: scheduleNext,
+      });
+      if (!res.ok) {
+        stopped = true;
+      }
+    }, pauseBetweenMs);
+  };
+
+  playCount = 1;
+  const firstRes = await playAlarmVoice(voiceId, {
+    volume: options?.volume ?? 0.9,
+    onEnded: scheduleNext,
+  });
+
+  if (!firstRes.ok) {
+    stopped = true;
+    // Fallback to gentle Web Audio chime if audio file failed (unless autoplay blocked)
+    if (!firstRes.blocked && options?.fallbackTone && options.fallbackTone !== 'silent') {
+      await playAlarmTone(options.fallbackTone, { volume: options?.volume ?? 0.8 });
+    }
+  }
+
+  return firstRes;
+}
 
 /**
  * Plays a reminder tone with optional volume scaling (0.0 to 1.0).

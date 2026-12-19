@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createMedicineRecord,
   fetchMedicinesForOwners,
-  fetchMedicinesForPatient,
+  fetchMedicinesPageForPatient,
   syncExpiredMedicinesToCompleted,
   updateMedicineRecord,
   updateMedicineStatus,
@@ -12,6 +12,9 @@ import {
   filterAndSortMedicines,
 } from '../utils/medicineValidation';
 import { useAuth } from './useAuth';
+import { useDebouncedValue } from './useDebounce';
+
+const MEDICINES_PAGE_SIZE = 30;
 
 /**
  * Equal medicine management hook for all verified users.
@@ -30,9 +33,13 @@ export function useMedicines({
 
   const [medicines, setMedicines] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [lastDoc, setLastDoc] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [statusFilter, setStatusFilter] = useState('all');
   const [patientFilter, setPatientFilter] = useState(patientId || 'all');
   const [startDateFrom, setStartDateFrom] = useState('');
@@ -51,28 +58,75 @@ export function useMedicines({
     return firebaseUser?.uid || '';
   }, [patientId, ownerIds, firebaseUser?.uid]);
 
-  const loadInitial = useCallback(async () => {
-    if (!firebaseUser || !ownerIdsKey) {
-      setMedicines([]);
-      setLoading(false);
-      return;
-    }
+  const loadInitial = useCallback(
+    async ({ forceRefresh = false } = {}) => {
+      if (!firebaseUser || !ownerIdsKey) {
+        setMedicines([]);
+        setLastDoc(null);
+        setHasMore(false);
+        setLoading(false);
+        return;
+      }
 
-    setLoading(true);
-    setError('');
+      setLoading(true);
+      setError('');
+      try {
+        const ids = ownerIdsKey.split(',').filter(Boolean);
+        if (ids.length === 1) {
+          const page = await fetchMedicinesPageForPatient({
+            patientId: ids[0],
+            pageSize: MEDICINES_PAGE_SIZE,
+            lastDoc: null,
+            forceRefresh,
+          });
+          setMedicines(page.medicines);
+          setLastDoc(page.lastDoc);
+          setHasMore(page.hasMore);
+        } else {
+          const list = await fetchMedicinesForOwners(ids);
+          setMedicines(list);
+          setLastDoc(null);
+          setHasMore(false);
+        }
+      } catch (err) {
+        setError(err.message || 'Unable to load medicine records.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [firebaseUser, ownerIdsKey]
+  );
+
+  const loadMore = useCallback(async () => {
+    const ids = ownerIdsKey.split(',').filter(Boolean);
+    if (!firebaseUser || ids.length !== 1 || !hasMore || !lastDoc || loadingMore) return;
+    setLoadingMore(true);
     try {
-      const ids = ownerIdsKey.split(',').filter(Boolean);
-      const list =
-        ids.length === 1
-          ? await fetchMedicinesForPatient(ids[0])
-          : await fetchMedicinesForOwners(ids);
-      setMedicines(list);
+      const page = await fetchMedicinesPageForPatient({
+        patientId: ids[0],
+        pageSize: MEDICINES_PAGE_SIZE,
+        lastDoc,
+      });
+      setMedicines((prev) => {
+        const seen = new Set(prev.map((m) => m.docId || m.medicineId));
+        const next = [...prev];
+        for (const item of page.medicines) {
+          const id = item.docId || item.medicineId;
+          if (!seen.has(id)) {
+            seen.add(id);
+            next.push(item);
+          }
+        }
+        return next;
+      });
+      setLastDoc(page.lastDoc);
+      setHasMore(page.hasMore);
     } catch (err) {
-      setError(err.message || 'Unable to load medicine records.');
+      setError(err.message || 'Unable to load additional medicines.');
     } finally {
-      setLoading(false);
+      setLoadingMore(false);
     }
-  }, [firebaseUser, ownerIdsKey]);
+  }, [firebaseUser, ownerIdsKey, hasMore, lastDoc, loadingMore]);
 
   useEffect(() => {
     loadInitial();
@@ -176,7 +230,7 @@ export function useMedicines({
       filterAndSortMedicines(
         medicines,
         {
-          search,
+          search: debouncedSearch,
           statusFilter,
           patientFilter: activePatientFilter,
           startDateFrom,
@@ -187,7 +241,7 @@ export function useMedicines({
       ),
     [
       medicines,
-      search,
+      debouncedSearch,
       statusFilter,
       activePatientFilter,
       startDateFrom,
@@ -211,9 +265,9 @@ export function useMedicines({
     filteredMedicines,
     overviewStats,
     loading,
-    loadingMore: false,
+    loadingMore,
     error,
-    hasMore: false,
+    hasMore,
     search,
     setSearch,
     statusFilter,
@@ -227,8 +281,8 @@ export function useMedicines({
     sortBy,
     setSortBy,
     resetFilters,
-    refresh: loadInitial,
-    loadMore: async () => {},
+    refresh: () => loadInitial({ forceRefresh: true }),
+    loadMore,
     addMedicine,
     editMedicine,
     changeMedicineStatus,

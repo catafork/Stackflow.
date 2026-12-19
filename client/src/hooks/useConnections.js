@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSharedConnectionsContext } from '../context/RealtimeDataContext';
 import {
   subscribeToIncomingConnections,
   subscribeToOutgoingConnections,
@@ -9,10 +10,12 @@ const PAST_STATUSES = new Set(['declined', 'revoked', 'cancelled', 'expired']);
 
 /**
  * Live hook for user-controlled connections:
- * - incoming: people who requested / received access to MY data (I am owner)
- * - outgoing: people I requested / received access from (I am grantee)
+ * - Reads from the shared single-instance RealtimeDataProvider when mounted in App
+ *   (zero duplicate Firestore onSnapshot listeners across routes/components).
+ * - Falls back to local listeners automatically when mounted standalone (e.g. unit tests).
  */
 export function useConnections() {
+  const shared = useSharedConnectionsContext();
   const { firebaseUser } = useAuth();
   const [incoming, setIncoming] = useState([]);
   const [outgoing, setOutgoing] = useState([]);
@@ -20,6 +23,7 @@ export function useConnections() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (shared) return undefined;
     if (!firebaseUser?.uid) {
       setIncoming([]);
       setOutgoing([]);
@@ -68,7 +72,7 @@ export function useConnections() {
       unsubIn();
       unsubOut();
     };
-  }, [firebaseUser?.uid]);
+  }, [shared, firebaseUser?.uid]);
 
   const pendingIncoming = useMemo(
     () => incoming.filter((c) => c.accessStatus === 'pending'),
@@ -109,17 +113,34 @@ export function useConnections() {
     return map;
   }, [activeOutgoing]);
 
-  return {
-    incoming,
-    outgoing,
-    pendingIncoming,
-    activeIncoming,
-    pastIncoming,
-    activeOutgoing,
-    pendingOutgoing,
-    pastOutgoing,
-    outgoingByOwnerId,
-    loading,
-    error,
-  };
+  const localValue = useMemo(
+    () => ({
+      incoming,
+      outgoing,
+      pendingIncoming,
+      activeIncoming,
+      pastIncoming,
+      activeOutgoing,
+      pendingOutgoing,
+      pastOutgoing,
+      outgoingByOwnerId,
+      loading,
+      error,
+    }),
+    [
+      incoming,
+      outgoing,
+      pendingIncoming,
+      activeIncoming,
+      pastIncoming,
+      activeOutgoing,
+      pendingOutgoing,
+      pastOutgoing,
+      outgoingByOwnerId,
+      loading,
+      error,
+    ]
+  );
+
+  return shared || localValue;
 }

@@ -17,6 +17,7 @@ import { ensureFreshVerifiedToken } from './authService';
 import { buildAuditLogEntry } from './medicineAuditService';
 import { createNotificationRecord } from './notificationService';
 import { cleanupFutureUnconfirmedReminders } from './reminderService';
+import { invalidateCacheKey, invalidateCachePrefix } from '../utils/requestCache';
 
 function generateDeletionRequestId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -114,6 +115,10 @@ export async function deleteOwnMedicine({ medicine, ownerUid }) {
   batch.set(doc(db, 'medicineAuditLogs', auditEntry.logId), auditEntry);
 
   await withTimeout(batch.commit(), 14000, 'Deleting medicine timed out.');
+  invalidateCacheKey(`medicines:doc:${medicineId}`);
+  invalidateCachePrefix(`medicines:patient:${ownerUid}`);
+  invalidateCachePrefix(`medicines:page:${ownerUid}`);
+  invalidateCachePrefix(`connected-care:${ownerUid}`);
 
   cleanupFutureUnconfirmedReminders({ userId: ownerUid, medicineId }).catch(() => {});
   return { deleted: true, medicineId };
@@ -279,6 +284,10 @@ export async function approveMedicineDeletionRequest({
   batch.set(doc(db, 'medicineAuditLogs', auditEntry.logId), auditEntry);
 
   await withTimeout(batch.commit(), 14000, 'Confirming medicine deletion timed out.');
+  invalidateCacheKey(`medicines:doc:${medicineId}`);
+  invalidateCachePrefix(`medicines:patient:${ownerUid}`);
+  invalidateCachePrefix(`medicines:page:${ownerUid}`);
+  invalidateCachePrefix(`connected-care:${ownerUid}`);
 
   cleanupFutureUnconfirmedReminders({ userId: ownerUid, medicineId }).catch(() => {});
 

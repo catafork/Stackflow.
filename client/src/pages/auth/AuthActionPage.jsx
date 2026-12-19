@@ -115,7 +115,7 @@ export function AuthActionPage() {
               <div className="spinner" style={{ width: 34, height: 34 }} />
             </div>
             <h1 className="card-title">Verifying your link...</h1>
-            <p className="card-subtitle">Please wait while Medi Alarm checks your secure link.</p>
+            <p className="card-subtitle">Please wait while Medi Reminder checks your secure link.</p>
           </div>
         )}
 
@@ -193,7 +193,7 @@ export function AuthActionPage() {
             </h1>
             <p className="card-subtitle">
               {mode === 'verifyEmail'
-                ? 'Your Medi Alarm email address is verified. You can now sign in to your dashboard.'
+                ? 'Your Medi Reminder email address is verified. You can now sign in to your dashboard.'
                 : 'Your password has been reset successfully. You can now sign in with your new password.'}
             </p>
             <Link to="/login" className="btn btn-primary btn-full">

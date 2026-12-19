@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -19,6 +19,7 @@ import { AlertBanner } from '../../components/common/AlertBanner';
 import { LoadingScreen } from '../../components/common/LoadingScreen';
 import { MedicalReportUploadModal } from '../../components/medicalReports/MedicalReportUploadModal';
 import { MedicalReportViewer } from '../../components/medicalReports/MedicalReportViewer';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
 import { useMedicalReports } from '../../hooks/useMedicalReports';
@@ -43,6 +44,7 @@ import { buildMutualFamilyMembers } from '../../utils/familyConnections';
 export function MedicalReportsPage() {
   const [searchParams] = useSearchParams();
   const { firebaseUser, userProfile } = useAuth();
+  const { t } = usePreferences();
   const { activeIncoming, activeOutgoing } = useConnections();
 
   const requestedOwner = searchParams.get('ownerId') || '';
@@ -53,6 +55,7 @@ export function MedicalReportsPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [viewingReportId, setViewingReportId] = useState(requestedReportId);
   const [retryingId, setRetryingId] = useState('');
+  const retryingRef = useRef(false);
   const [vaultStats, setVaultStats] = useState({ fileCount: 0, totalBytes: 0, storedKeys: new Set() });
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
@@ -167,6 +170,8 @@ export function MedicalReportsPage() {
   };
 
   const handleRetryReport = async (report) => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
     setActionError('');
     setNotice('');
     setRetryingId(report.reportId);
@@ -181,6 +186,7 @@ export function MedicalReportsPage() {
     } catch (err) {
       setActionError(err.message || 'Retry failed.');
     } finally {
+      retryingRef.current = false;
       setRetryingId('');
     }
   };
@@ -219,22 +225,19 @@ export function MedicalReportsPage() {
         <div>
           <h1 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
             <Sparkles size={24} color="var(--primary)" />
-            <span>Medical Reports &amp; AI OCR</span>
+            <span>{t('medicalReports.title')}</span>
           </h1>
-          <p className="card-subtitle">
-            All original reports stay privately organized on your device (no cloud storage needed),
-            with instant AI summarization and structured lab history.
-          </p>
+          <p className="card-subtitle">{t('medicalReports.subtitle')}</p>
         </div>
 
         <div className="page-header-actions">
           <Link to="/reports" className="btn btn-secondary btn-sm">
-            Adherence Analytics
+            {t('reports.title')}
           </Link>
           {canUpload ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setUploadOpen(true)}>
               <Plus size={16} />
-              <span>Add &amp; Summarize Report</span>
+              <span>{t('medicalReports.uploadBtn')}</span>
             </button>
           ) : (
             <span className="badge badge-neutral">

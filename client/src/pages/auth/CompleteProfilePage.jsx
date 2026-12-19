@@ -97,7 +97,7 @@ export function CompleteProfilePage() {
     <div className="page-center">
       <div className="card auth-card-wide">
         <div className="card-header">
-          <h1 className="card-title">Complete your Medi Alarm profile</h1>
+          <h1 className="card-title">Complete your Medi Reminder profile</h1>
           <p className="card-subtitle">
             Signed in as <strong>{firebaseUser.email}</strong>. Pick an editable profile tag and add
             your contact number to get started.

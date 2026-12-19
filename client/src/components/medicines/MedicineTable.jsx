@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   Ban,
   CheckCircle2,
@@ -15,7 +15,7 @@ import {
 } from '../../utils/medicineValidation';
 import { formatDateValue } from '../../utils/patientValidation';
 
-export function MedicineTable({
+export const MedicineTable = memo(function MedicineTable({
   medicines = [],
   schedules = [],
   patientMap = {},
@@ -228,4 +228,4 @@ export function MedicineTable({
       </div>
     </div>
   );
-}
+});

@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, Stethoscope, UserPlus, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { PasswordInput } from '../../components/auth/PasswordInput';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
 import { AlertBanner } from '../../components/common/AlertBanner';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
+import { useDebouncedValue } from '../../hooks/useDebounce';
 import { continueWithGoogle, registerWithEmail } from '../../services/authService';
 import { getFriendlyAuthError } from '../../utils/authErrors';
 import {
   getDashboardPathForUser,
   PROFILE_TAGS,
+  validateEmail,
   validateRegistrationForm,
 } from '../../utils/validation';
 
@@ -23,6 +26,7 @@ const TAG_ICONS = {
 export function RegisterPage() {
   const navigate = useNavigate();
   const { hydrateAuthState, setPendingAuthFlow } = useAuth();
+  const { t } = usePreferences();
 
   const [values, setValues] = useState({
     fullName: '',
@@ -44,6 +48,25 @@ export function RegisterPage() {
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  // Debounced inline validation (350ms) for email & password confirmation without interrupting typing
+  const debouncedEmail = useDebouncedValue(values.email, 350);
+  const debouncedConfirmPassword = useDebouncedValue(values.confirmPassword, 350);
+
+  useEffect(() => {
+    if (!debouncedEmail.trim()) return;
+    const emailErr = validateEmail(debouncedEmail);
+    setFieldErrors((prev) => (prev.email === emailErr ? prev : { ...prev, email: emailErr }));
+  }, [debouncedEmail]);
+
+  useEffect(() => {
+    if (!debouncedConfirmPassword) return;
+    const confirmErr =
+      debouncedConfirmPassword === values.password ? '' : 'Passwords do not match.';
+    setFieldErrors((prev) =>
+      prev.confirmPassword === confirmErr ? prev : { ...prev, confirmPassword: confirmErr }
+    );
+  }, [debouncedConfirmPassword, values.password]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -106,11 +129,8 @@ export function RegisterPage() {
     <div className="page-center">
       <div className="card auth-card-wide">
         <div className="card-header">
-          <h1 className="card-title">Create your Medi Alarm account</h1>
-          <p className="card-subtitle">
-            Every account has equal capabilities. Choose an editable profile tag and control your
-            own connections and permissions.
-          </p>
+          <h1 className="card-title">{t('auth.createTitle')}</h1>
+          <p className="card-subtitle">{t('auth.createSubtitle')}</p>
         </div>
 
         <div className="form-stack">

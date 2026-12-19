@@ -1,9 +1,10 @@
-import { createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../firebase/firebaseConfig';
 import { ensureFreshVerifiedToken } from '../services/authService';
 import { getUserProfile, syncEmailVerifiedFlag } from '../services/userService';
 import { getFriendlyAuthError } from '../utils/authErrors';
+import { clearRequestCache } from '../utils/requestCache';
 
 export const AuthContext = createContext(null);
 
@@ -102,6 +103,7 @@ export function AuthProvider({ children }) {
       setFirebaseUser(user);
 
       if (!user) {
+        clearRequestCache();
         hydratedUidRef.current = null;
         setUserProfile(null);
         setAuthError('');
@@ -151,23 +153,38 @@ export function AuthProvider({ children }) {
     setAccessibility((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const value = {
-    firebaseUser,
-    authRevision,
-    pendingAuthFlow,
-    setPendingAuthFlow,
-    emailVerified: Boolean(firebaseUser?.emailVerified),
-    userProfile,
-    setUserProfile,
-    pharmacistApplication: null,
-    loading,
-    authError,
-    hydrateAuthState,
-    refreshProfile,
-    accessibility,
-    toggleAccessibility,
-    isAuthenticated: Boolean(firebaseUser),
-  };
+  const value = useMemo(
+    () => ({
+      firebaseUser,
+      authRevision,
+      pendingAuthFlow,
+      setPendingAuthFlow,
+      emailVerified: Boolean(firebaseUser?.emailVerified),
+      userProfile,
+      setUserProfile,
+      pharmacistApplication: null,
+      loading,
+      authError,
+      hydrateAuthState,
+      refreshProfile,
+      accessibility,
+      toggleAccessibility,
+      isAuthenticated: Boolean(firebaseUser),
+    }),
+    [
+      firebaseUser,
+      authRevision,
+      pendingAuthFlow,
+      setPendingAuthFlow,
+      userProfile,
+      loading,
+      authError,
+      hydrateAuthState,
+      refreshProfile,
+      accessibility,
+      toggleAccessibility,
+    ]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

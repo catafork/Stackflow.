@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -14,6 +14,7 @@ import {
   Pill,
   QrCode,
   RefreshCw,
+  Search,
   Share2,
   SlidersHorizontal,
   Trash2,
@@ -24,8 +25,11 @@ import { AlertBanner } from '../../components/common/AlertBanner';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { PermissionMatrix } from '../../components/connections/PermissionMatrix';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
+import { useDebouncedValue } from '../../hooks/useDebounce';
+import { getLocalizedProfileTagLabel } from '../../i18n/translations';
 import {
   approveConnectionRequest,
   leaveConnectionAsGrantee,
@@ -88,6 +92,7 @@ function PillSwitch({ checked, disabled, onChange, label }) {
 
 export function ConnectionsPage() {
   const { firebaseUser, userProfile } = useAuth();
+  const { t, language } = usePreferences();
   const {
     pendingIncoming,
     activeIncoming,
@@ -105,6 +110,11 @@ export function ConnectionsPage() {
   const [inviteMaxUses, setInviteMaxUses] = useState(3);
   const [generatingInvite, setGeneratingInvite] = useState(false);
   const [copiedCode, setCopiedCode] = useState('');
+  const [familySearch, setFamilySearch] = useState('');
+  const debouncedFamilySearch = useDebouncedValue(familySearch, 300);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   const [enterCodeOpen, setEnterCodeOpen] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
@@ -171,6 +181,18 @@ export function ConnectionsPage() {
     return Object.values(map);
   }, [activeIncoming, activeOutgoing]);
 
+  const filteredConnectedPeople = useMemo(() => {
+    const q = debouncedFamilySearch.trim().toLowerCase();
+    if (!q) return connectedPeople;
+    return connectedPeople.filter((p) =>
+      [p.name, p.email, p.relationship, getProfileTagLabel(p.tag)]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [connectedPeople, debouncedFamilySearch]);
+
   const pastAll = useMemo(
     () => [
       ...pastIncoming.map((c) => ({ ...c, _direction: 'incoming' })),
@@ -186,7 +208,7 @@ export function ConnectionsPage() {
     try {
       const created = await generateCareInviteCode(
         firebaseUser.uid,
-        userProfile?.fullName || firebaseUser.displayName || 'Medi Alarm User',
+        userProfile?.fullName || firebaseUser.displayName || 'Medi Reminder User',
         userProfile?.profileTag || userProfile?.role || 'patient',
         userProfile?.email || firebaseUser.email || '',
         {
@@ -223,17 +245,18 @@ export function ConnectionsPage() {
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCode(code);
-      setTimeout(() => setCopiedCode(''), 2000);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(''), 2000);
     } catch {
       setStatusMessage(`Invite code: ${code}`);
     }
   };
 
   const handleShareCode = async (code) => {
-    const text = `Connect with ${userProfile?.fullName || 'me'} on Medi Alarm using code: ${code}`;
+    const text = `Connect with ${userProfile?.fullName || 'me'} on Medi Reminder using code: ${code}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Medi Alarm Invite Code', text });
+        await navigator.share({ title: 'Medi Reminder Invite Code', text });
         return;
       } catch {
         // Fallback to copy
@@ -372,7 +395,7 @@ export function ConnectionsPage() {
       {/* Clean Page Header */}
       <div className="home-greeting">
         <div>
-          <h1>Family</h1>
+          <h1>{t('family.title')}</h1>
         </div>
         <button
           type="button"
@@ -381,7 +404,7 @@ export function ConnectionsPage() {
           onClick={() => setEnterCodeOpen(true)}
         >
           <UserPlus size={18} />
-          <span>Add Family</span>
+          <span>{t('family.addFamily')}</span>
         </button>
       </div>
 
@@ -403,12 +426,12 @@ export function ConnectionsPage() {
             <QrCode size={32} color="var(--primary)" />
             <div>
               <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)' }}>
-                Your Unique Invitation Code
+                {t('family.inviteTitle')}
               </div>
               {activeInvite ? (
                 <div className="invite-code-big">{activeInvite.inviteCode}</div>
               ) : (
-                <div className="text-muted text-sm">No active code yet</div>
+                <div className="text-muted text-sm">{t('family.noActiveCode')}</div>
               )}
             </div>
           </div>
@@ -455,7 +478,7 @@ export function ConnectionsPage() {
           onClick={() => setEnterCodeOpen(true)}
         >
           <KeyRound size={17} />
-          <span>Enter Relative&apos;s Invitation Code</span>
+          <span>{t('family.enterCodeBtn')}</span>
         </button>
 
         <div className="flex-between" style={{ fontSize: '0.82rem' }}>
@@ -466,7 +489,7 @@ export function ConnectionsPage() {
             onClick={() => setShowInviteOptions((v) => !v)}
           >
             <SlidersHorizontal size={13} />
-            <span>{showInviteOptions ? 'Hide code options' : 'Code options & active codes'}</span>
+            <span>{showInviteOptions ? t('family.hideCodeOptions') : t('family.codeOptions')}</span>
           </button>
 
           {activeInvite && (
@@ -627,7 +650,7 @@ export function ConnectionsPage() {
             <div key={conn.id || conn.accessId} className="family-card">
               <div className="flex-between">
                 <div>
-                  <strong>{conn.ownerName || 'Medi Alarm User'}</strong>
+                  <strong>{conn.ownerName || 'Medi Reminder User'}</strong>
                   <div className="text-muted text-sm">
                     Request sent · Waiting for approval
                   </div>
@@ -647,22 +670,50 @@ export function ConnectionsPage() {
 
       {/* 4. Connected Family Cards (Inspired by Screenshot 1) */}
       <section aria-label="Connected family">
-        <h2 style={{ margin: '0.25rem 0 0.85rem', fontSize: '1.2rem', fontWeight: 800 }}>
-          Connected Family ({connectedPeople.length})
-        </h2>
+        <div className="flex-between" style={{ margin: '0.25rem 0 0.85rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>
+            {t('family.connectedHeading', { count: connectedPeople.length })}
+          </h2>
+          {(connectedPeople.length >= 2 || familySearch) && (
+            <div className="search-input-wrap" style={{ minWidth: '220px', maxWidth: '300px', flex: '1 1 220px' }}>
+              <Search size={15} className="search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                className="input"
+                placeholder={t('family.searchPlaceholder')}
+                value={familySearch}
+                onChange={(e) => setFamilySearch(e.target.value)}
+                aria-label={t('family.searchPlaceholder')}
+              />
+            </div>
+          )}
+        </div>
 
         {connectionsLoading ? (
-          <div className="card text-muted text-sm">Loading connected family...</div>
+          <div className="card text-muted text-sm">{t('family.loading')}</div>
         ) : connectedPeople.length === 0 ? (
           <div className="empty-state">
-            <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>No connected family yet</div>
+            <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>{t('family.emptyTitle')}</div>
             <p className="text-muted text-sm" style={{ margin: 0 }}>
-              Share your invitation code above or tap <strong>Enter Relative&apos;s Invitation Code</strong> to connect.
+              {t('family.emptyDesc')}
             </p>
+          </div>
+        ) : filteredConnectedPeople.length === 0 ? (
+          <div className="empty-state">
+            <p className="text-muted text-sm" style={{ margin: '0 0 0.65rem' }}>
+              {t('family.noMatch', { query: familySearch })}
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setFamilySearch('')}
+            >
+              {t('home.clearSearch')}
+            </button>
           </div>
         ) : (
           <div className="form-stack">
-            {connectedPeople.map((person) => {
+            {filteredConnectedPeople.map((person) => {
               const firstName = person.name.trim().split(/\s+/)[0];
               const inConn = person.incomingConn;
               // Every connected member has their own independent "Permissions you grant to {firstName}"
@@ -705,11 +756,11 @@ export function ConnectionsPage() {
                       <div>
                         <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{person.name}</div>
                         <div className="text-muted text-sm">
-                          {person.relationship} · {getProfileTagLabel(person.tag)}
+                          {person.relationship} · {getLocalizedProfileTagLabel(person.tag, language)}
                         </div>
                       </div>
                     </div>
-                    <span className="badge badge-success">Connected</span>
+                    <span className="badge badge-success">{t('family.connected')}</span>
                   </div>
 
                   {/* Two Clean Side-by-Side Buttons (Message + Disconnect) */}
@@ -720,7 +771,7 @@ export function ConnectionsPage() {
                       title={canMessage ? `Message ${firstName}` : 'Open chat'}
                     >
                       <MessageSquare size={16} />
-                      <span>Message</span>
+                      <span>{t('family.message')}</span>
                     </Link>
 
                     <button
@@ -730,7 +781,7 @@ export function ConnectionsPage() {
                       onClick={() => setConfirmTarget({ person, mode: 'disconnect_person' })}
                     >
                       <Link2Off size={16} />
-                      <span>Disconnect</span>
+                      <span>{t('family.disconnect')}</span>
                     </button>
                   </div>
 
@@ -740,7 +791,7 @@ export function ConnectionsPage() {
                       className="flex-between"
                       style={{ marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}
                     >
-                      <span>Permissions you grant to {firstName}</span>
+                      <span>{t('family.permissionsGrantedTo', { name: firstName })}</span>
                       <button
                         type="button"
                         className="btn btn-ghost btn-xs"
@@ -753,12 +804,12 @@ export function ConnectionsPage() {
                           })
                         }
                       >
-                        All Permissions ›
+                        {t('family.allPermissions')} ›
                       </button>
                     </div>
 
                     <div className="perm-switch-row">
-                      <span>Show my Medicines</span>
+                      <span>{t('family.permShowMedicines')}</span>
                       <PillSwitch
                         checked={Boolean(
                           myGrantedPerms.viewMedicines || myGrantedPerms.viewMedicineSchedules
@@ -783,7 +834,7 @@ export function ConnectionsPage() {
                     </div>
 
                     <div className="perm-switch-row">
-                      <span>Can view all my reports &amp; adherence history</span>
+                      <span>{t('family.permViewReports')}</span>
                       <PillSwitch
                         checked={Boolean(
                           myGrantedPerms.viewAdherenceStats || myGrantedPerms.viewReminderHistory
@@ -803,7 +854,7 @@ export function ConnectionsPage() {
                     </div>
 
                     <div className="perm-switch-row">
-                      <span>Can view my uploaded medical reports &amp; AI summaries</span>
+                      <span>{t('family.permViewMedicalReports')}</span>
                       <PillSwitch
                         checked={Boolean(myGrantedPerms.viewMedicalReports)}
                         disabled={isBusy}
@@ -819,7 +870,7 @@ export function ConnectionsPage() {
                     </div>
 
                     <div className="perm-switch-row">
-                      <span>Can create &amp; edit my reminders &amp; medicines</span>
+                      <span>{t('family.permEditMedicines')}</span>
                       <PillSwitch
                         checked={myGrantedPerms.editMedicines}
                         disabled={isBusy}
@@ -836,7 +887,7 @@ export function ConnectionsPage() {
                     </div>
 
                     <div className="perm-switch-row">
-                      <span>Receive my care &amp; missed-reminder alerts</span>
+                      <span>{t('family.permCareAlerts')}</span>
                       <PillSwitch
                         checked={myGrantedPerms.receiveCareUpdates}
                         disabled={isBusy}

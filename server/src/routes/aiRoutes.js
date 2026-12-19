@@ -133,13 +133,16 @@ router.post(
         expectedOwnerPrefix: `medicalReports/${ownerId}/`,
       });
 
-      const result = await analyzeMedicalReportWithGemini({
-        base64Data,
-        mimeType,
-        title,
-        category,
-        reportDate,
-      });
+      const result = await analyzeMedicalReportWithGemini(
+        {
+          base64Data,
+          mimeType,
+          title,
+          category,
+          reportDate,
+        },
+        { bypassCache: Number(req.body?.retryCount || 0) > 0 }
+      );
 
       // Persist directly via Admin SDK when configured (client also safely handles state updates)
       if (hasAdminCredentials && adminDb && reportId) {
@@ -230,7 +233,7 @@ router.post(
     const imageHint = String(req.body?.imageHint || 'auto').trim().slice(0, 40);
 
     try {
-      const allowed = await hasScopedPermission(ownerId, req.user.uid, 'editMedicines', true);
+      const allowed = await hasScopedPermission(ownerId, req.user.uid, 'editMedicines', false);
       if (!allowed) {
         return res.status(403).json({
           error: 'You do not have Edit Medicine Records permission for this profile.',
@@ -244,11 +247,14 @@ router.post(
         expectedOwnerPrefix: `medicineAiImages/${ownerId}/`,
       });
 
-      const extraction = await extractMedicineImageWithGemini({
-        base64Data,
-        mimeType,
-        imageHint,
-      });
+      const extraction = await extractMedicineImageWithGemini(
+        {
+          base64Data,
+          mimeType,
+          imageHint,
+        },
+        { bypassCache: Boolean(req.body?.forceRetry) }
+      );
 
       if (hasAdminCredentials && adminDb && extractionId) {
         await adminDb

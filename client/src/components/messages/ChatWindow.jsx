@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
   Check,
   CheckCheck,
@@ -16,6 +17,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { usePreferences } from '../../context/PreferencesContext';
+import { useThrottledCallback } from '../../hooks/useDebounce';
 import { AlertBanner } from '../common/AlertBanner';
 import { Modal } from '../common/Modal';
 import {
@@ -37,7 +40,7 @@ function getInitials(name = 'U') {
     .toUpperCase();
 }
 
-export function ChatWindow({
+export const ChatWindow = memo(function ChatWindow({
   currentUid,
   selectedContact,
   messages = [],
@@ -51,15 +54,35 @@ export function ChatWindow({
   onRetryMessage,
   onBackMobile,
 }) {
+  const { t } = usePreferences();
   const [draftText, setDraftText] = useState('');
   const [messageType, setMessageType] = useState('text');
   const [medicineContext, setMedicineContext] = useState(null);
   const [showMedHelper, setShowMedHelper] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [isNearBottom, setIsNearBottom] = useState(true);
 
+  const scrollContainerRef = useRef(null);
   const bottomRef = useRef(null);
   const prevMsgCountRef = useRef(0);
+
+  // Throttled scroll listener (150ms) tracks whether the user scrolled up to read
+  // history so incoming messages don't jarringly hijack scroll position.
+  const handleMessagesScroll = useThrottledCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom <= 96;
+    setIsNearBottom((prev) => (prev === nearBottom ? prev : nearBottom));
+  }, 150);
+
+  const scrollToLatest = () => {
+    setIsNearBottom(true);
+    if (typeof bottomRef.current?.scrollIntoView === 'function') {
+      bottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  };
 
   // Reset composer when switching conversations
   useEffect(() => {
@@ -68,18 +91,22 @@ export function ChatWindow({
     setMedicineContext(null);
     setShowMedHelper(false);
     setSendError('');
+    setIsNearBottom(true);
     prevMsgCountRef.current = 0;
   }, [selectedContact?.peerUid]);
 
-  // Auto-scroll to bottom when new messages arrive (not when prepending older history)
+  // Auto-scroll to bottom when new messages arrive if user is already near bottom
   useEffect(() => {
     if (!loadingOlder && messages.length > prevMsgCountRef.current) {
-      if (typeof bottomRef.current?.scrollIntoView === 'function') {
+      const lastMsg = messages[messages.length - 1];
+      const isOwnNewMessage = lastMsg?.senderId === currentUid;
+      if ((isNearBottom || isOwnNewMessage || prevMsgCountRef.current === 0) &&
+          typeof bottomRef.current?.scrollIntoView === 'function') {
         bottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
       }
     }
     prevMsgCountRef.current = messages.length;
-  }, [messages.length, loadingOlder]);
+  }, [messages.length, loadingOlder, isNearBottom, currentUid, messages]);
 
   const groupedDays = useMemo(() => groupMessagesByDay(messages), [messages]);
 
@@ -89,11 +116,10 @@ export function ChatWindow({
         <div className="empty-state" style={{ maxWidth: '420px', margin: 'auto' }}>
           <MessageSquare size={34} color="#0f766e" style={{ marginBottom: '0.65rem' }} />
           <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.15rem' }}>
-            Private Care Messaging
+            {t('messages.privateTitle')}
           </h2>
           <p className="text-muted text-sm" style={{ margin: 0 }}>
-            Select a connected user from the list to send real-time messages, coordinate medicine
-            reminders, or follow up on missed doses.
+            {t('messages.privateDesc')}
           </p>
         </div>
       </section>
@@ -190,11 +216,11 @@ export function ChatWindow({
               className="btn btn-secondary btn-sm"
             >
               <ExternalLink size={14} />
-              <span>Care Workspace</span>
+              <span>{t('messages.careWorkspace')}</span>
             </Link>
           )}
           <Link to="/connections" className="btn btn-ghost btn-sm">
-            Permissions
+            {t('messages.permissions')}
           </Link>
         </div>
       </header>
@@ -236,7 +262,11 @@ export function ChatWindow({
       ) : (
         <>
           {/* Messages List */}
-          <div className="chat-messages-scroll">
+          <div
+            className="chat-messages-scroll"
+            ref={scrollContainerRef}
+            onScroll={handleMessagesScroll}
+          >
             {hasMore && (
               <div style={{ textAlign: 'center', marginBottom: '0.75rem' }}>
                 <button
@@ -246,7 +276,7 @@ export function ChatWindow({
                   disabled={loadingOlder}
                 >
                   <History size={14} />
-                  <span>{loadingOlder ? 'Loading earlier messages...' : 'Load Earlier Messages'}</span>
+                  <span>{loadingOlder ? t('messages.loadingEarlier') : t('messages.loadEarlier')}</span>
                 </button>
               </div>
             )}
@@ -368,6 +398,20 @@ export function ChatWindow({
             <div ref={bottomRef} />
           </div>
 
+          {!isNearBottom && messages.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '0.25rem 0' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={scrollToLatest}
+                aria-label="Scroll to latest messages"
+              >
+                <ArrowDown size={13} />
+                <span>{t('messages.latestMessages')}</span>
+              </button>
+            </div>
+          )}
+
           {/* Medicine Update Modal — always centered and fully visible on every screen */}
           <Modal
             open={showMedHelper}
@@ -458,4 +502,4 @@ export function ChatWindow({
       )}
     </section>
   );
-}
+});

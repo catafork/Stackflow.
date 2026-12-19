@@ -7,7 +7,7 @@ const PORT = Number(process.env.PORT) || 5000;
 const app = createApp();
 
 app.listen(PORT, () => {
-  console.log(`Medi Alarm Express server running on http://localhost:${PORT}`);
+  console.log(`Medi Reminder Express server running on http://localhost:${PORT}`);
   console.log(
     `Firebase Admin SDK credentials: ${
       hasAdminCredentials

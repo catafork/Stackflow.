@@ -54,7 +54,7 @@ export function PendingApprovalPage() {
           </div>
           <p className="card-subtitle mt-1">
             To protect patient medication safety, all pharmacist accounts require manual
-            verification by an authorized Medi Alarm administrator.
+            verification by an authorized Medi Reminder administrator.
           </p>
         </div>
 

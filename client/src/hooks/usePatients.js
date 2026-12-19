@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from './useAuth';
+import { useDebouncedValue } from './useDebounce';
 import {
   createPatientRecord,
   fetchPatientsForPharmacist,
@@ -25,6 +26,7 @@ export function usePatients({ pageSize = 50 } = {}) {
   const [hasMore, setHasMore] = useState(false);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [statusFilter, setStatusFilter] = useState('all');
   const [pharmacistFilter, setPharmacistFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
@@ -157,12 +159,12 @@ export function usePatients({ pageSize = 50 } = {}) {
   const filteredPatients = useMemo(
     () =>
       filterAndSortPatients(patients, {
-        search,
+        search: debouncedSearch,
         statusFilter,
         pharmacistFilter,
         sortBy,
       }),
-    [patients, search, statusFilter, pharmacistFilter, sortBy]
+    [patients, debouncedSearch, statusFilter, pharmacistFilter, sortBy]
   );
 
   const pharmacistMap = useMemo(() => {

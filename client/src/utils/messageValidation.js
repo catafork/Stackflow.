@@ -251,7 +251,7 @@ export function buildMedicineUpdateTemplate({ messageType, medicineName, schedul
     case 'medicine_reminder':
       return `Friendly reminder: it's almost time for ${med}${timePart}. Please confirm once taken.`;
     case 'schedule_update':
-      return `Schedule update for ${med}${timePart}: please check the latest Medi Alarm schedule.`;
+      return `Schedule update for ${med}${timePart}: please check the latest Medi Reminder schedule.`;
     case 'missed_reminder':
       return `Checking in about the missed ${med}${timePart} reminder — is everything okay?`;
     case 'care_update':

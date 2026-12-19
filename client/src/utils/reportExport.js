@@ -19,7 +19,7 @@ function escapeHtml(str) {
  * by the caller's authorization scopes.
  */
 export function buildAuthorizedReportCsv({
-  subjectName = 'Medi Alarm User',
+  subjectName = 'Medi Reminder User',
   dateRangeLabel = '',
   analytics = null,
   projectedInventory = [],
@@ -34,7 +34,7 @@ export function buildAuthorizedReportCsv({
   }
 
   const lines = [];
-  lines.push(['Medi Alarm Tracking Report', subjectName, dateRangeLabel].map(escapeCsvCell).join(','));
+  lines.push(['Medi Reminder Tracking Report', subjectName, dateRangeLabel].map(escapeCsvCell).join(','));
   lines.push(
     [
       'Disclaimer',
@@ -129,7 +129,7 @@ export function downloadCsvReport(csvContent, filename = 'medi-alarm-report.csv'
  * Generates clean print-ready HTML and opens browser Save-as-PDF / Print dialog.
  */
 export function buildPrintableReportHtml({
-  subjectName = 'Medi Alarm User',
+  subjectName = 'Medi Reminder User',
   dateRangeLabel = '',
   analytics = null,
   projectedInventory = [],
@@ -212,7 +212,7 @@ export function buildPrintableReportHtml({
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Medi Alarm Report — ${escapeHtml(subjectName)}</title>
+  <title>Medi Reminder Report — ${escapeHtml(subjectName)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 32px; }
     h1 { color: #0f766e; margin: 0 0 4px; font-size: 22px; }
@@ -230,7 +230,7 @@ export function buildPrintableReportHtml({
   </style>
 </head>
 <body>
-  <h1>Medi Alarm — Medicine &amp; Adherence Report</h1>
+  <h1>Medi Reminder — Medicine &amp; Adherence Report</h1>
   <div class="meta">Profile: <strong>${escapeHtml(subjectName)}</strong> · Period: <strong>${escapeHtml(dateRangeLabel)}</strong> · Generated: ${escapeHtml(new Date().toLocaleString())}</div>
   <div class="disclaimer">
     Informational tracking report generated from recorded reminder &amp; inventory data. Estimates are not guaranteed dates, and adherence percentages are not medical diagnoses.

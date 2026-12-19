@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   MEDICAL_REPORT_CATEGORIES,
   validateAndNormalizeMedicalReportResult,
@@ -7,12 +8,65 @@ import {
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const KEY_HEALTH_TTL_MS = 5 * 60 * 1000;
+const GEMINI_RESULT_CACHE_TTL_MS = 5 * 60 * 1000;
+const GEMINI_RESULT_CACHE_MAX = 25;
 
 // In-memory server-side key health cache (never exposed to clients or logs)
 const keyHealthCache = new Map();
+// Deduplicates identical concurrent/recent Gemini OCR requests (never caches failures)
+const geminiInFlightMap = new Map();
+const geminiResultCache = new Map();
 
 export function resetGeminiKeyHealthCache() {
   keyHealthCache.clear();
+  geminiInFlightMap.clear();
+  geminiResultCache.clear();
+}
+
+function buildGeminiFingerprint(parts = []) {
+  const hash = crypto.createHash('sha256');
+  for (const part of parts) {
+    hash.update(String(part ?? ''));
+    hash.update('\u0000');
+  }
+  return hash.digest('hex');
+}
+
+async function runDeduplicatedGeminiTask(fingerprint, taskFn, { bypassCache = false } = {}) {
+  const now = Date.now();
+  if (!bypassCache) {
+    const cached = geminiResultCache.get(fingerprint);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    if (cached) geminiResultCache.delete(fingerprint);
+
+    if (geminiInFlightMap.has(fingerprint)) {
+      return geminiInFlightMap.get(fingerprint);
+    }
+  }
+
+  const promise = Promise.resolve()
+    .then(() => taskFn())
+    .then((result) => {
+      if (geminiResultCache.size >= GEMINI_RESULT_CACHE_MAX) {
+        const oldest = geminiResultCache.keys().next().value;
+        if (oldest !== undefined) geminiResultCache.delete(oldest);
+      }
+      geminiResultCache.set(fingerprint, {
+        value: result,
+        expiresAt: Date.now() + GEMINI_RESULT_CACHE_TTL_MS,
+      });
+      return result;
+    })
+    .finally(() => {
+      geminiInFlightMap.delete(fingerprint);
+    });
+
+  if (!bypassCache) {
+    geminiInFlightMap.set(fingerprint, promise);
+  }
+  return promise;
 }
 
 export function getConfiguredGeminiKeys(env = process.env) {
@@ -347,12 +401,26 @@ Return ONLY valid JSON matching this exact schema:
   "needsVerification": false
 }`;
 
-  const rawAi = await callGeminiMultimodalJson({
-    prompt,
-    base64Data: checked.cleanBase64,
-    mimeType: checked.cleanMime,
-    ...options,
-  });
+  const fingerprint = buildGeminiFingerprint([
+    'medical-report',
+    checked.cleanMime,
+    category,
+    title,
+    reportDate,
+    checked.cleanBase64,
+  ]);
+
+  const rawAi = await runDeduplicatedGeminiTask(
+    fingerprint,
+    () =>
+      callGeminiMultimodalJson({
+        prompt,
+        base64Data: checked.cleanBase64,
+        mimeType: checked.cleanMime,
+        ...options,
+      }),
+    { bypassCache: Boolean(options.bypassCache) }
+  );
 
   return validateAndNormalizeMedicalReportResult(rawAi, { title, reportDate });
 }
@@ -440,12 +508,24 @@ Return ONLY valid JSON matching this exact schema:
   "warnings": ["Any legibility warnings or missing prescription details"]
 }`;
 
-  const rawAi = await callGeminiMultimodalJson({
-    prompt,
-    base64Data: checked.cleanBase64,
-    mimeType: checked.cleanMime,
-    ...options,
-  });
+  const fingerprint = buildGeminiFingerprint([
+    'medicine-extract',
+    checked.cleanMime,
+    imageHint,
+    checked.cleanBase64,
+  ]);
+
+  const rawAi = await runDeduplicatedGeminiTask(
+    fingerprint,
+    () =>
+      callGeminiMultimodalJson({
+        prompt,
+        base64Data: checked.cleanBase64,
+        mimeType: checked.cleanMime,
+        ...options,
+      }),
+    { bypassCache: Boolean(options.bypassCache) }
+  );
 
   return validateAndNormalizeMedicineExtraction(rawAi);
 }

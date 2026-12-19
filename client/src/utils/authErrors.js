@@ -5,7 +5,7 @@ const FIREBASE_AUTH_ERROR_MAP = {
   'auth/user-not-found': 'No account found with that email address.',
   'auth/wrong-password': 'Incorrect email or password. Please try again.',
   'auth/invalid-credential': 'Invalid email or password. Please check your credentials and try again.',
-  'auth/user-disabled': 'This account has been disabled. Please contact Medi Alarm support.',
+  'auth/user-disabled': 'This account has been disabled. Please contact Medi Reminder support.',
   'auth/too-many-requests': 'Too many attempts. Please wait a few minutes before trying again.',
   'auth/network-request-failed': 'Network error. Please check your internet connection and try again.',
   'auth/requires-recent-login': 'For your security, please verify your recent login credentials before continuing.',
@@ -23,7 +23,7 @@ const FIREBASE_AUTH_ERROR_MAP = {
     'This reset or verification link has expired. Please request a fresh link and open only the newest email.',
   'auth/invalid-action-code':
     'This link is invalid or has already been used (requesting a newer email invalidates older links). Please request a fresh link.',
-  'auth/credential-already-in-use': 'This Google account is already linked to another Medi Alarm user.',
+  'auth/credential-already-in-use': 'This Google account is already linked to another Medi Reminder user.',
   'permission-denied':
     'Firestore permission denied. Make sure Cloud Firestore is created and firestore.rules are deployed in Firebase Console.',
 };

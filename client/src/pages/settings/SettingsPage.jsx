@@ -36,6 +36,7 @@ import { Avatar } from '../../components/common/Avatar';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { PermissionMatrix } from '../../components/connections/PermissionMatrix';
+import { VoiceAlarmSelector } from '../../components/profile/VoiceAlarmSelector';
 import { usePreferences } from '../../context/PreferencesContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useConnections } from '../../hooks/useConnections';
@@ -448,7 +449,7 @@ export function SettingsPage() {
     } catch (err) {
       setError(
         err.message === 'Failed to fetch' || err.code === 'ADMIN_SDK_UNCONFIGURED'
-          ? 'Revoking other sessions requires the Medi Alarm backend server with Firebase Admin SDK credentials configured.'
+          ? 'Revoking other sessions requires the Medi Reminder backend server with Firebase Admin SDK credentials configured.'
           : err.message || 'Unable to revoke other sessions.'
       );
     } finally {
@@ -599,7 +600,7 @@ export function SettingsPage() {
   const handleExportPersonalData = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      application: 'Medi Alarm',
+      application: 'Medi Reminder',
       account: {
         userId: firebaseUser?.uid || '',
         email: firebaseUser?.email || '',
@@ -1225,7 +1226,7 @@ export function SettingsPage() {
                 <p className="text-muted text-sm" style={{ margin: 0 }}>
                   Set your usual <strong>Wake-up</strong>, <strong>Lunch</strong>,{' '}
                   <strong>Dinner</strong>, and <strong>Sleeping</strong> times. When adding a
-                  medicine, Medi Alarm automatically selects reminder times matching the Prescribed
+                  medicine, Medi Reminder automatically selects reminder times matching the Prescribed
                   Frequency.
                 </p>
 
@@ -1300,12 +1301,16 @@ export function SettingsPage() {
                   <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
                   <span>
                     <strong>Web Browser Limitation:</strong> Sound previews, volume scaling, and
-                    vibration apply while Medi Alarm is open in a supported browser. Web apps cannot
+                    vibration apply while Medi Reminder is open in a supported browser. Web apps cannot
                     override device mute switches or guarantee alarms when the browser is fully
                     closed. Changing sound settings never alters prescribed medicine schedules.
                   </span>
                 </div>
               </AlertBanner>
+
+              <VoiceAlarmSelector compact />
+
+              <div className="divider" />
 
               <form className="form-stack" onSubmit={handleSaveSoundSettings}>
                 <div
@@ -1673,7 +1678,7 @@ export function SettingsPage() {
                 <div>
                   <div style={{ fontWeight: 700 }}>{t('a11y.reducedMotion')}</div>
                   <div className="text-muted text-sm">
-                    Minimizes page transitions and motion effects across Medi Alarm.
+                    Minimizes page transitions and motion effects across Medi Reminder.
                   </div>
                 </div>
                 <PillSwitch
@@ -1708,8 +1713,7 @@ export function SettingsPage() {
               </div>
 
               <p className="text-muted text-sm" style={{ margin: 0 }}>
-                Select your preferred interface language. Your selection is saved locally and synced
-                to your account across devices.
+                {t('settings.languageDesc')}
               </p>
 
               <div className="form-grid-2" role="radiogroup" aria-label="Interface language">
@@ -1725,7 +1729,9 @@ export function SettingsPage() {
                       onClick={() =>
                         handleUpdateUserPref(
                           { language: lang.code },
-                          `Language updated to ${lang.label}.`
+                          lang.code === 'ne'
+                            ? 'भाषा नेपालीमा परिवर्तन गरियो।'
+                            : 'Language updated to English.'
                         )
                       }
                     >
@@ -1939,7 +1945,7 @@ export function SettingsPage() {
               <div className="section-subcard text-sm">
                 <strong>Account Deletion & Data Retention Policy:</strong>
                 <p className="text-muted" style={{ margin: '0.35rem 0 0' }}>
-                  Deleting your account permanently removes your Medi Alarm user profile, profile
+                  Deleting your account permanently removes your Medi Reminder user profile, profile
                   photo, personal settings, emergency contacts, active invite codes, and Firebase
                   Authentication credentials, and immediately revokes all care connections. Recent
                   re-authentication is required before deletion.
@@ -1973,7 +1979,7 @@ export function SettingsPage() {
       >
         <form className="form-stack" onSubmit={handleDeleteAccount}>
           <AlertBanner type="danger">
-            This permanently deletes your Medi Alarm profile, emergency contacts, settings, care
+            This permanently deletes your Medi Reminder profile, emergency contacts, settings, care
             connections, uploaded photo, and authentication account. This action cannot be undone.
           </AlertBanner>
 

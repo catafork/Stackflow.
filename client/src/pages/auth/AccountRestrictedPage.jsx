@@ -40,7 +40,7 @@ export function AccountRestrictedPage() {
           <AlertBanner type="danger">
             {status === 'rejected'
               ? 'Your pharmacist verification request was not approved. Protected clinical features cannot be accessed with this status.'
-              : 'Your Medi Alarm account is currently suspended and cannot access dashboards or sensitive care records.'}
+              : 'Your Medi Reminder account is currently suspended and cannot access dashboards or sensitive care records.'}
           </AlertBanner>
 
           {reason && (
@@ -52,7 +52,7 @@ export function AccountRestrictedPage() {
 
           <p className="text-muted text-sm" style={{ margin: 0 }}>
             If you believe this is a mistake or need your credentials reviewed again, please
-            contact your Medi Alarm system administrator.
+            contact your Medi Reminder system administrator.
           </p>
 
           <button type="button" className="btn btn-primary btn-full" onClick={handleLogout}>

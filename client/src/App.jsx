@@ -5,6 +5,7 @@ import { GuestOnlyRoute, ProtectedRoute } from './components/protected/Protected
 import { MedicineAlarmOverlay } from './components/reminders/MedicineAlarmOverlay';
 import { AuthProvider } from './context/AuthContext';
 import { PreferencesProvider } from './context/PreferencesContext';
+import { RealtimeDataProvider } from './context/RealtimeDataContext';
 import { isFirebaseConfigured, missingConfigKeys } from './firebase/firebaseConfig';
 import { HomeRedirect } from './pages/HomeRedirect';
 import { AccountRestrictedPage } from './pages/auth/AccountRestrictedPage';
@@ -313,7 +314,9 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <PreferencesProvider>
-          <AppRoutes />
+          <RealtimeDataProvider>
+            <AppRoutes />
+          </RealtimeDataProvider>
         </PreferencesProvider>
       </AuthProvider>
     </BrowserRouter>

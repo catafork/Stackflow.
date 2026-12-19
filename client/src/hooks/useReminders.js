@@ -13,6 +13,7 @@ import {
 import { getBrowserTimezone } from '../utils/medicineValidation';
 import {
   categorizeRemindersForDashboard,
+  computeEffectiveReminderStatus,
   getTodayLocalDate,
   sanitizeReminderPreferences,
 } from '../utils/reminderEngine';
@@ -254,15 +255,40 @@ export function useReminders({
     [medicines]
   );
 
-  // Minute bucket so periodic status transitions (upcoming -> due -> missed) persist to Firestore
-  const minuteBucket = Math.floor(nowMs / 60000);
+  // Only trigger a Firestore transition sync on minute ticks when at least one
+  // reminder's computed status actually differs from its stored Firestore status
+  // (e.g. upcoming -> due or due -> missed). Live local alarms/clocks remain instant!
+  const pendingStatusTransitionCount = useMemo(() => {
+    let count = 0;
+    for (const rem of reminders) {
+      if (rem.status === 'taken' || rem.status === 'skipped' || rem.status === 'missed') {
+        continue;
+      }
+      const effective = computeEffectiveReminderStatus(rem, {
+        nowMs,
+        missedWindowMinutes: preferences.missedWindowMinutes,
+      });
+      if (effective !== rem.status) count += 1;
+    }
+    return count;
+  }, [reminders, nowMs, preferences.missedWindowMinutes]);
 
   useEffect(() => {
     if (!allowSync || loading || isOffline) return;
     if (schedules.length === 0 && reminders.length === 0) return;
     syncNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowSync, loading, isOffline, scheduleSignature, medicineSignature, preferences.timezone, preferences.missedWindowMinutes, todayLocalDate, minuteBucket]);
+  }, [
+    allowSync,
+    loading,
+    isOffline,
+    scheduleSignature,
+    medicineSignature,
+    preferences.timezone,
+    preferences.missedWindowMinutes,
+    todayLocalDate,
+    pendingStatusTransitionCount,
+  ]);
 
   const medicineMap = useMemo(() => {
     const map = {};

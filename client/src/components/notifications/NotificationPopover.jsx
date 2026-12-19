@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { usePreferences } from '../../context/PreferencesContext';
 import { useNotifications } from '../../hooks/useNotifications';
 import { formatDateValue } from '../../utils/patientValidation';
 
@@ -24,6 +25,7 @@ const QUICK_PREF_TOGGLES = [
 ];
 
 export function NotificationPopover() {
+  const { t } = usePreferences();
   const {
     notifications,
     unreadCount,
@@ -126,7 +128,7 @@ export function NotificationPopover() {
                 >
                   <ArrowLeft size={16} />
                 </button>
-                <strong style={{ fontSize: '0.98rem' }}>Notification Settings</strong>
+                <strong style={{ fontSize: '0.98rem' }}>{t('notifications.settings')}</strong>
                 {saveHint && (
                   <span style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: 700 }}>
                     {saveHint}
@@ -135,10 +137,10 @@ export function NotificationPopover() {
               </div>
             ) : (
               <div className="flex-row" style={{ gap: '0.45rem' }}>
-                <strong style={{ fontSize: '0.98rem' }}>Notifications</strong>
+                <strong style={{ fontSize: '0.98rem' }}>{t('notifications.title')}</strong>
                 {unreadCount > 0 && (
                   <span className="badge badge-info" style={{ fontSize: '0.72rem' }}>
-                    {unreadCount} new
+                    {unreadCount}
                   </span>
                 )}
               </div>

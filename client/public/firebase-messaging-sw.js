@@ -1,6 +1,6 @@
 /* eslint-disable no-undef */
 /**
- * Medi Alarm — Firebase Cloud Messaging Background Service Worker.
+ * Medi Reminder — Firebase Cloud Messaging Background Service Worker.
  * Receives background push notifications when the app tab is minimized or inactive.
  * Note: Web browsers may still limit delivery or sound if the browser process is completely closed
  * or OS Focus/Do Not Disturb modes suppress web notifications.
@@ -25,7 +25,7 @@ if (apiKey && projectId && messagingSenderId && appId) {
   const messaging = firebase.messaging();
 
   messaging.onBackgroundMessage((payload) => {
-    const title = payload.notification?.title || 'Medi Alarm — Medicine Reminder';
+    const title = payload.notification?.title || 'Medi Reminder — Medicine Reminder';
     const body =
       payload.notification?.body || 'You have a scheduled medicine reminder due now.';
     const reminderId = payload.data?.reminderId || 'medi-alarm-reminder';

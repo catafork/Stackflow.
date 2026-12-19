@@ -93,6 +93,11 @@ export function PreferencesProvider({ children }) {
     root.setAttribute('data-high-contrast', String(settings.highContrast));
     root.setAttribute('data-reduced-motion', String(settings.reducedMotion));
     root.setAttribute('lang', settings.language);
+    document.title = translate(
+      settings.language,
+      'app.pageTitle',
+      'Medi Reminder — Smart Medicine Reminder & Family Care'
+    );
 
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
@@ -152,7 +157,8 @@ export function PreferencesProvider({ children }) {
   );
 
   const t = useCallback(
-    (key, fallback = '') => translate(settings.language, key, fallback),
+    (key, varsOrFallback = '', maybeFallback = '') =>
+      translate(settings.language, key, varsOrFallback, maybeFallback),
     [settings.language]
   );
 
@@ -160,6 +166,8 @@ export function PreferencesProvider({ children }) {
     () => ({
       settings,
       routineTimes: settings.routineTimes || DEFAULT_ROUTINE_TIMES,
+      voiceAlarmEnabled: settings.voiceAlarmEnabled ?? true,
+      alarmVoice: settings.alarmVoice || DEFAULT_USER_SETTINGS.alarmVoice,
       privacy,
       resolvedTheme,
       language: settings.language,
@@ -188,13 +196,16 @@ export function usePreferences() {
     return {
       settings: DEFAULT_USER_SETTINGS,
       routineTimes: DEFAULT_ROUTINE_TIMES,
+      voiceAlarmEnabled: true,
+      alarmVoice: DEFAULT_USER_SETTINGS.alarmVoice,
       privacy: DEFAULT_PRIVACY_SETTINGS,
       resolvedTheme: 'light',
       language: 'en',
       updateSettings: async (p) => sanitizeUserSettings(p),
       updateRoutineTimes: async (p) => sanitizeRoutineTimes(p),
       updatePrivacy: async (p) => sanitizePrivacySettings(p),
-      t: (key, fallback = '') => translate('en', key, fallback),
+      t: (key, varsOrFallback = '', maybeFallback = '') =>
+        translate('en', key, varsOrFallback, maybeFallback),
     };
   }
   return ctx;

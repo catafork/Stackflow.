@@ -283,7 +283,7 @@ export async function updateMedicineSchedule({
     ownerId: existingSchedule.patientId,
     actorId: updatedBy,
     title: 'Medicine Schedule Updated',
-    message: `A medicine reminder schedule was updated. Open Medi Alarm to view the latest times.`,
+    message: `A medicine reminder schedule was updated. Open Medi Reminder to view the latest times.`,
     category: 'medicine_update',
     eventType: 'schedule_updated',
     actionUrl: `/connected/${existingSchedule.patientId}`,
