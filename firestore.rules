@@ -1,0 +1,165 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUid() {
+      return request.auth.uid;
+    }
+
+    function userExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function userData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function hasRole(uid, role) {
+      return userExists(uid) && userData(uid).role == role;
+    }
+
+    function connectionDocId(patientId, requesterId) {
+      return patientId + '_' + requesterId;
+    }
+
+    function connectionExists(patientId, requesterId) {
+      return exists(/databases/$(database)/documents/connections/$(connectionDocId(patientId, requesterId)));
+    }
+
+    function connectionStatus(patientId, requesterId) {
+      return get(/databases/$(database)/documents/connections/$(connectionDocId(patientId, requesterId))).data.status;
+    }
+
+    function hasAcceptedConnection(patientId, requesterId) {
+      return connectionExists(patientId, requesterId)
+        && connectionStatus(patientId, requesterId) == 'accepted';
+    }
+
+    function hasPendingOrAcceptedConnection(patientId, requesterId) {
+      return connectionExists(patientId, requesterId)
+        && connectionStatus(patientId, requesterId) in ['pending', 'accepted'];
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && (
+        uid == currentUid()
+        || hasPendingOrAcceptedConnection(currentUid(), uid)
+        || hasAcceptedConnection(uid, currentUid())
+      );
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && uid == currentUid()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'role', 'createdAt'])
+        && request.resource.data.uid == currentUid()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.role in ['patient', 'family']
+        && request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /connections/{connectionId} {
+      allow read: if isSignedIn() && (
+        resource.data.patientId == currentUid()
+        || resource.data.requesterId == currentUid()
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'patientId',
+          'requesterId',
+          'requesterRole',
+          'status',
+          'createdAt'
+        ])
+        && request.resource.data.requesterId == currentUid()
+        && request.resource.data.patientId is string
+        && request.resource.data.patientId != currentUid()
+        && connectionId == connectionDocId(request.resource.data.patientId, currentUid())
+        && userExists(currentUid())
+        && userData(currentUid()).role in ['family', 'pharmacist']
+        && request.resource.data.requesterRole == userData(currentUid()).role
+        && hasRole(request.resource.data.patientId, 'patient')
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isSignedIn()
+        && resource.data.patientId == currentUid()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isSignedIn()
+        && resource.data.patientId == currentUid();
+    }
+
+    match /medicines/{medicineId} {
+      allow read: if isSignedIn() && (
+        resource.data.patientId == currentUid()
+        || (
+          hasRole(currentUid(), 'family')
+          && hasAcceptedConnection(resource.data.patientId, currentUid())
+        )
+        || (
+          resource.data.pharmacistId == currentUid()
+          && hasRole(currentUid(), 'pharmacist')
+          && hasAcceptedConnection(resource.data.patientId, currentUid())
+        )
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'patientId',
+          'pharmacistId',
+          'medicineName',
+          'dosage',
+          'scheduledAt',
+          'status',
+          'respondedAt',
+          'createdAt'
+        ])
+        && request.resource.data.pharmacistId == currentUid()
+        && hasRole(currentUid(), 'pharmacist')
+        && request.resource.data.patientId is string
+        && hasRole(request.resource.data.patientId, 'patient')
+        && hasAcceptedConnection(request.resource.data.patientId, currentUid())
+        && request.resource.data.medicineName is string
+        && request.resource.data.medicineName.size() >= 1
+        && request.resource.data.medicineName.size() <= 120
+        && request.resource.data.dosage is string
+        && request.resource.data.dosage.size() >= 1
+        && request.resource.data.dosage.size() <= 80
+        && request.resource.data.scheduledAt is timestamp
+        && request.resource.data.scheduledAt > request.time
+        && request.resource.data.status == 'pending'
+        && request.resource.data.respondedAt == null
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isSignedIn()
+        && resource.data.patientId == currentUid()
+        && resource.data.status == 'pending'
+        && resource.data.scheduledAt <= request.time
+        && request.resource.data.status in ['taken', 'skipped']
+        && request.resource.data.respondedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'respondedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
