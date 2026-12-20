@@ -23,6 +23,8 @@ export function Avatar({ name = 'U', src = '', size = 'md' }) {
     return (
       <img
         src={src}
+        loading="lazy"
+        decoding="async"
         alt={name}
         className={`avatar ${sizeClass}`.trim()}
       />

@@ -1,11 +1,12 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   getFirestore,
+  connectFirestoreEmulator,
   initializeFirestore,
   memoryLocalCache,
 } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -62,6 +63,11 @@ if (isFirebaseConfigured) {
   auth = getAuth(app);
   db = createFirestoreInstance(app);
   storage = getStorage(app);
+  if (import.meta.env.DEV && firebaseProjectId === 'demo-stackflow') {
+    connectAuthEmulator(auth, 'http://127.0.0.1:19099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 18080);
+    connectStorageEmulator(storage, '127.0.0.1', 19199);
+  }
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
 }

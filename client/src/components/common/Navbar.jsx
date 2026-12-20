@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  Bell,
+  FileText,
+  Menu,
   ClipboardList,
   Eye,
   Globe,
@@ -36,6 +39,7 @@ export function Navbar() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
+  const trigger = useRef(null);
 
   const homePath = firebaseUser
     ? getDashboardPathForUser(firebaseUser, userProfile)
@@ -51,7 +55,7 @@ export function Navbar() {
 
   useEffect(() => {
     setMenuOpen(false);
-  }, [location.pathname]);
+  }, [location.key]);
 
   const handleWindowResize = useThrottledCallback(() => {
     setMenuOpen(false);
@@ -65,7 +69,10 @@ export function Navbar() {
       }
     };
     const handleEsc = (e) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        trigger.current?.focus();
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleEsc);
@@ -104,12 +111,15 @@ export function Navbar() {
 
   return (
     <>
+      {import.meta.env.DEV && import.meta.env.VITE_FIREBASE_PROJECT_ID === 'demo-stackflow' && (
+        <div className="demo-notice">Local demo · Use test data and passwords only</div>
+      )}
       <header className="navbar">
         <div className="navbar-inner">
           <Link to={homePath} className="brand">
             <img
               src="/medi_reminder_logo.svg"
-              alt="Medi Reminder logo"
+              alt=""
               className="brand-logo-img"
             />
             <span>Medi Reminder</span>
@@ -170,14 +180,20 @@ export function Navbar() {
             <div className="nav-utilities">
               {firebaseUser ? (
                 userProfile ? (
-                  <div className="nav-user-menu" ref={menuRef}>
+                  <div className="nav-user-menu" ref={menuRef}
+                    onBlur={(event) => {
+                      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+                    }}>
                     <button
                       type="button"
                       className="nav-user-trigger"
                       onClick={() => setMenuOpen((o) => !o)}
                       aria-expanded={menuOpen}
-                      aria-haspopup="menu"
+                      ref={trigger}
+                      aria-label={language === 'ne' ? 'मेनु' : 'Account and navigation'}
+                      aria-controls={menuOpen ? 'account-links' : undefined}
                     >
+                      <Menu className="compact-menu" size={22} />
                       {userProfile.profileImage ? (
                         <img
                           src={userProfile.profileImage}
@@ -194,7 +210,8 @@ export function Navbar() {
                     </button>
 
                     {menuOpen && (
-                      <div className="nav-dropdown" role="menu">
+                      <div className="nav-dropdown" id="account-links"
+                        onClick={(event) => { if (event.target.closest('a')) setMenuOpen(false); }}>
                         <div className="nav-dropdown-header">
                           <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
                             {userProfile.fullName}
@@ -204,24 +221,29 @@ export function Navbar() {
                           </div>
                         </div>
 
-                        <Link to="/profile" className="nav-dropdown-item" role="menuitem">
+                        {canNavigateApp && <>
+                          <NavLink to="/reminders" className="nav-dropdown-item"><Bell size={17} />{t('nav.reminders')}</NavLink>
+                          <NavLink to="/medical-reports" className="nav-dropdown-item"><FileText size={17} />{t('nav.medicalReports')}</NavLink>
+                          <NavLink to="/reports" className="nav-dropdown-item"><ClipboardList size={17} />{t('nav.reports')}</NavLink>
+                        </>}
+                        <Link to="/profile" className="nav-dropdown-item">
                           <User size={16} />
                           <span>{t('nav.profile')}</span>
                         </Link>
 
                         {showWebPharmacistNav && (
-                          <Link to="/pharmacist" className="nav-dropdown-item" role="menuitem">
+                          <Link to="/pharmacist" className="nav-dropdown-item">
                             <ClipboardList size={16} color="var(--primary)" />
                             <span>{t('nav.pharmacistDashboard')}</span>
                           </Link>
                         )}
 
-                        <Link to="/emergency" className="nav-dropdown-item" role="menuitem">
+                        <Link to="/emergency" className="nav-dropdown-item">
                           <PhoneCall size={16} color="var(--danger)" />
                           <span>{t('nav.emergency')}</span>
                         </Link>
 
-                        <Link to="/settings" className="nav-dropdown-item" role="menuitem">
+                        <Link to="/settings" className="nav-dropdown-item">
                           <Settings size={16} />
                           <span>{t('nav.settings')}</span>
                         </Link>
@@ -229,7 +251,6 @@ export function Navbar() {
                         <button
                           type="button"
                           className="nav-dropdown-item"
-                          role="menuitem"
                           onClick={handleToggleLanguage}
                         >
                           <Globe size={16} />
@@ -241,7 +262,6 @@ export function Navbar() {
                         <button
                           type="button"
                           className="nav-dropdown-item"
-                          role="menuitem"
                           onClick={() =>
                             updateSettings({
                               theme: resolvedTheme === 'dark' ? 'light' : 'dark',
@@ -259,7 +279,6 @@ export function Navbar() {
                         <button
                           type="button"
                           className="nav-dropdown-item"
-                          role="menuitem"
                           onClick={() =>
                             updateSettings({
                               fontSize:
@@ -280,7 +299,6 @@ export function Navbar() {
                         <button
                           type="button"
                           className="nav-dropdown-item"
-                          role="menuitem"
                           onClick={() =>
                             updateSettings({ highContrast: !settings.highContrast })
                           }
@@ -294,7 +312,6 @@ export function Navbar() {
                         <button
                           type="button"
                           className="nav-dropdown-item danger"
-                          role="menuitem"
                           onClick={handleLogout}
                         >
                           <LogOut size={16} />

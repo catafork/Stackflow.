@@ -6,7 +6,8 @@ import { runReminderSweep } from './services/reminderProcessor.js';
 const PORT = Number(process.env.PORT) || 5000;
 const app = createApp();
 
-app.listen(PORT, () => {
+const host = process.env.FIREBASE_AUTH_EMULATOR_HOST ? '127.0.0.1' : undefined;
+app.listen(PORT, host, () => {
   console.log(`Medi Reminder Express server running on http://localhost:${PORT}`);
   console.log(
     `Firebase Admin SDK credentials: ${

@@ -530,6 +530,7 @@ export const ChatWindow = memo(function ChatWindow({
                 className={`btn btn-secondary btn-sm chat-med-btn ${showMedHelper ? 'active' : ''}`}
                 onClick={() => setShowMedHelper((v) => !v)}
                 title="Compose a medicine reminder or schedule update"
+                aria-label="Compose a medicine reminder or schedule update"
                 aria-expanded={showMedHelper}
               >
                 <Pill size={15} />

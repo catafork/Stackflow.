@@ -42,6 +42,8 @@ const projectId = process.env.FIREBASE_PROJECT_ID || serviceAccount?.project_id 
 const storageBucket = process.env.FIREBASE_STORAGE_BUCKET || (projectId ? `${projectId}.firebasestorage.app` : undefined);
 
 export const hasAdminCredentials = Boolean(serviceAccount);
+const localFirestore = projectId === 'demo-stackflow' &&
+  process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:18080';
 
 let adminApp = null;
 if (getApps().length > 0) {
@@ -63,7 +65,7 @@ if (getApps().length > 0) {
 
 export { adminApp };
 export const adminAuth = adminApp ? getAuth(adminApp) : null;
-export const adminDb = adminApp && hasAdminCredentials ? getFirestore(adminApp) : null;
+export const adminDb = adminApp && (hasAdminCredentials || localFirestore) ? getFirestore(adminApp) : null;
 export const adminStorage = adminApp && hasAdminCredentials ? getStorage(adminApp) : null;
 
 export async function verifyIdToken(token) {

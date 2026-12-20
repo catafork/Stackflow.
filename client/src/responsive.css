@@ -1,0 +1,175 @@
+﻿/* Shared constraints for the application shell and nested workspaces. */
+:root {
+  --tap: 44px;
+  --gutter: clamp(12px, 4vw, 24px);
+  --panel-space: clamp(14px, 3vw, 22px);
+  --dock: 0px;
+}
+html { scroll-padding-block: 5rem calc(var(--dock) + 1rem); }
+body { overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+img, iframe, canvas { max-inline-size: 100%; }
+:where(main, form, fieldset, .container, .card, .modal-body, .chat-shell, .navbar-inner) :where(div, section, article, aside, form, fieldset, label, input, select, textarea) {
+  min-inline-size: 0;
+}
+.btn, .badge, .nav-dropdown-item, .tag-pill-btn, .reminder-tab-btn {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.35;
+}
+:is(.btn,.nav-dropdown-item,.page-header h1,.alert) > svg { flex: none; }
+.btn, .nav-dropdown-item, .nav-user-trigger, .lang-toggle-btn, .notif-bell-icon-btn,
+.input, .select, .day-chip, .reminder-tab-btn, .tag-pill-btn, .settings-nav-btn,
+.password-toggle, .notif-icon-action, .chat-mobile-back { min-height: var(--tap); }
+.btn-icon, .password-toggle, .notif-icon-action, .notif-bell-icon-btn { min-width: var(--tap); }
+.demo-notice {
+  padding: .3rem .6rem;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: .8rem;
+  text-align: center;
+  font-weight: 600;
+}
+.navbar, .bottom-nav { background: var(--surface); }
+.navbar { padding-top: env(safe-area-inset-top); }
+.navbar-inner, .container {
+  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+}
+.nav-dropdown, .notif-popover-panel {
+  max-height: calc(100dvh - 6rem - var(--dock) - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nav-dropdown { width: min(18rem, 92vw); }
+.nav-dropdown-item { flex: none; }
+.nav-dropdown-item.active { background: var(--primary-soft); color: var(--primary); }
+.compact-menu { display: none; }
+.nav-user-trigger > span:not(.avatar) { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+.home-greeting, .ai-field-review-row, .checkbox-row, .pagination-bar,
+.reminder-section-header, .code-copy-row, .card-top, .perm-toggle-row { flex-wrap: wrap; }
+.home-greeting { gap: .8rem; }
+.page-header h1, .home-greeting h1 { margin: 0; font-size: clamp(1.4rem, 4vw, 1.85rem); line-height: 1.22; }
+.page-header p { margin: .45rem 0 0; color: var(--text-muted); }
+.page-header-actions, .form-actions, .card-footer { display: flex; flex-wrap: wrap; gap: .6rem; }
+.table-scroll { max-width: 100%; overscroll-behavior-inline: contain; }
+.data-table { overflow-wrap: normal; }
+.search-input-wrap .search-icon { position: absolute; left: .8rem; color: var(--text-muted); pointer-events: none; }
+.trend-svg { min-width: 0; }
+.schedule-switcher-card .switcher-pill-row:has(> :only-child) { display: none; }
+.schedule-switcher-card .flex-between > a, .switcher-chip { display: inline-flex; align-items: center; min-height: var(--tap); }
+.page-header .flex-row:has(> h1) { flex-wrap: nowrap; }
+.page-header .flex-row:has(> h1) > svg { flex: none; }
+.modal-backdrop { padding: max(.6rem,env(safe-area-inset-top)) .6rem max(.6rem,env(safe-area-inset-bottom)); }
+.modal-card { max-height: 100%; }
+.modal-body, .modal-header { padding: var(--panel-space); }
+.modal-header { padding-block: .55rem; }
+.modal-header .password-toggle { transform: none; flex: none; }
+.modal-body :is(iframe, img:not(.avatar)) { max-height: 58dvh !important; object-fit: contain; }
+.ai-preview-img { object-fit: contain; max-height: 42dvh; }
+.ocr-text-pre { max-height: 50dvh; }
+.chat-main, .chat-sidebar { min-height: 0; }
+.chat-messages-scroll { min-height: 0; background: var(--surface-muted); }
+.chat-bubble { overflow-wrap: anywhere; }
+.chat-composer { flex: none; background: var(--surface); }
+.chat-textarea { max-height: 20dvh; }
+.chat-composer-row .btn { min-width: var(--tap); }
+@media (max-width: 1150px) {
+  .navbar-inner > .flex-row { flex-wrap: nowrap; gap: .35rem !important; }
+  .nav-utilities:has(.nav-user-menu) { display: flex; }
+  .nav-user-trigger { width: var(--tap); padding: 0; justify-content: center; }
+  .nav-user-trigger > :not(.compact-menu) { display: none; }
+  .compact-menu { display: block; }
+  .nav-primary .nav-link { padding-inline: .4rem; }
+}
+@media (max-width: 940px) {
+  :root:has(.bottom-nav) { --dock: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .container { padding-bottom: calc(var(--dock) + 1rem) !important; }
+  .bottom-nav-item { padding-inline: 0; font-size: clamp(11px, 2.9vw, .84rem); text-align: center; }
+  .bottom-nav-icon { max-width: 100%; }
+  .navbar-inner { gap: .4rem; min-height: 58px; }
+  .navbar .brand { gap: .35rem; font-size: 1rem; }
+  .brand-logo-img { width: 32px; height: 32px; }
+  .settings-sidebar { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); }
+  .settings-nav-btn { white-space: normal; }
+  .chat-shell { height: max(20rem, calc(100dvh - var(--dock) - 9rem)); min-height: 0; grid-template-rows: minmax(0,1fr); }
+  .chat-header, .chat-composer, .chat-messages-scroll { padding: .6rem; }
+  .chat-composer-row { gap: .4rem; }
+  .chat-composer-row .btn { padding-inline: .5rem; }
+}
+@media (max-width: 860px) {
+  .chat-shell.mobile-thread-open {
+    position: fixed; inset: env(safe-area-inset-top) 0 var(--dock);
+    height: auto; z-index: 45; border-radius: 0;
+  }
+  body:has(.mobile-thread-open) { overflow: hidden; }
+}
+@media (max-width: 640px) {
+  .page-center { padding: 1rem var(--gutter); min-height: calc(100dvh - 6rem); }
+  .card, .section-subcard, .schedule-switcher-card, .reminder-card, .ai-entry-box { padding: var(--panel-space); }
+  .page-header { gap: .8rem; margin-bottom: 1rem; }
+  .page-header > .flex-row:last-child, .page-header-actions, .home-greeting > .flex-row:last-child, .reminder-actions,
+  .modal-body .form-actions, .form-actions, .card-footer {
+    width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+  .page-header .btn, .home-greeting .btn, .reminder-actions .btn, .form-actions .btn { padding-inline: .55rem; text-align: center; }
+  .stats-grid, .stats-grid-5 { grid-template-columns: repeat(2, minmax(0,1fr)) !important; gap: .6rem; }
+  .stat-card { padding: .8rem; gap: .35rem; align-items: start; }
+  .stat-card > :is(svg,.stat-icon) { display: none; }
+  .stat-card:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .stat-label { font-size: .88rem; }
+  .stat-value { font-size: 1.35rem; }
+  .form-grid-2, .form-grid-3, .filter-toolbar, .filter-grid-meds { grid-template-columns: minmax(0,1fr); }
+  input:not([type=checkbox],[type=radio]), select, textarea, .input, .select, .textarea {
+    font-size: max(16px, 1rem); max-width: 100%;
+  }
+  input:is([type=date],[type=time],[type=datetime-local]) { width: 100%; min-width: 0; }
+  .search-input-wrap, .filter-toolbar .select { min-width: 0 !important; width: 100%; }
+  .reminder-tabs { width: 100%; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr)); }
+  .reminder-tabs:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .reminder-tabs:has(> :nth-child(3):last-child) .reminder-tab-btn { flex-direction: column; padding-inline: .15rem; gap: .25rem; font-size: .8rem; }
+  .reminder-tab-btn { justify-content: center; padding-inline: .35rem; }
+  .six-digit-grid { gap: .25rem; }
+  .six-digit-box { padding-inline: 0; }
+  .chat-composer-row { display: grid; grid-template-columns: repeat(3, var(--tap)) 1fr; }
+  .chat-textarea { grid-row: 1; grid-column: 1/-1; }
+  .chat-send-btn { justify-self: end; }
+  .medicine-composer-panel { max-height: 32dvh; overflow: auto; }
+  .ai-field-review-row { align-items: start; flex-direction: column; gap: .35rem; }
+  .weekly-bar-grid { grid-template-columns: repeat(7,minmax(0,1fr)); gap: .25rem; }
+  .calendar-grid-7 { gap: .2rem; }
+  .calendar-cell { padding: .15rem; font-size: .78rem; }
+}
+@media (max-width: 430px) {
+  .progress-metrics-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .progress-metrics-4 > div { display: flex; align-items: center; gap: .4rem; }
+  .progress-metric-lbl { margin: 0; text-align: start; }
+  .daily-progress-card { padding: var(--panel-space); }
+  .med-timeline-card { gap: .6rem; padding: .75rem; }
+  .modal-body .form-actions { grid-template-columns: 1fr; }
+  .navbar-inner:has(.nav-user-menu) .lang-toggle-btn { display: none; }
+  .navbar-inner .brand { white-space: normal; line-height: 1.12; flex-shrink: 1; }
+  .settings-sidebar { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .settings-nav-btn { padding: .45rem; gap: .35rem; font-size: .83rem; }
+  .settings-nav-btn svg { flex: none; }
+  .home-greeting { gap: .55rem; }
+  .home-greeting h1 { font-size: 1.36rem; }
+  .btn-sm { font-size: .85rem; }
+  .chat-composer > .flex-between { display: none; }
+}
+@media (max-height: 480px) {
+  .navbar { position: relative; }
+  .navbar:has(.nav-dropdown,.notif-popover-panel) { position: sticky; }
+  .bottom-nav-item { min-height: var(--tap); }
+  .bottom-nav-icon { width: 28px; }
+  .chat-shell.mobile-thread-open { bottom: 0; z-index: 51; }
+  .chat-composer-row { display: flex; }
+  .chat-header, .chat-composer { padding-block: .25rem; }
+  .modal-header { padding-block: .25rem; }
+}
+@media (max-height: 480px) and (min-width: 540px) {
+  :root:has(.bottom-nav) { --dock: calc(3.9rem + env(safe-area-inset-bottom)); }
+  .bottom-nav-item { flex-direction: row; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
